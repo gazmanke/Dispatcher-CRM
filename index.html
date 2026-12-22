@@ -138,7 +138,7 @@
     <span class="ghstat" id="ghStat" title="Статус синхронизации">● офлайн</span>
     <button class="ghost" id="ghPullBtn" onclick="App.ghPull()">Загрузить</button>
     <button class="ghost" id="ghPushBtn" onclick="App.ghPush()">Сохранить</button>
-    <button class="ghost" onclick="App.backup()" title="Скачать резервную копию всех данных">Резервная копия</button>
+    <button class="ghost" onclick="App.exportJSON()" title="Скачать резервную копию всех данных">Резервная копия</button>
     <button class="ghost" onclick="App.importJSON()">Импорт JSON</button>
     <button class="ghost" onclick="App.exportCSV()">Экспорт CSV</button>
   </div>
@@ -300,35 +300,13 @@
       </div>
       <label class="row" style="margin-top:14px;gap:8px;align-items:center;">
         <input type="checkbox" id="ghAuto" onchange="App.ghToggleAuto()" style="width:auto;">
-        <span>Автосинхронизация (загрузка каждые 15 сек)</span>
+        <span><b>Автосинхронизация</b> — изменения сохраняются сами (через 1–2 сек),
+        чужие правки подтягиваются каждые 15 сек. Кнопки ниже нужны только для ручного запуска.</span>
       </label>
       <p class="muted" id="ghMsg" style="margin-top:12px;"></p>
     </div>
     <div class="card">
-      <h3>Пошаговая настройка (один раз)</h3>
-      <div style="line-height:1.8;font-size:13.5px;">
-        <p><b>Шаг 1. Создайте репозиторий для данных (приватный).</b><br>
-        GitHub → кнопка <b>New repository</b> → имя, например <code>dispatcher-data</code> → поставьте
-        <b>Private</b> → <b>Create repository</b>.</p>
-        <p><b>Шаг 2. Создайте файл данных.</b><br>
-        В репозитории → <b>Add file → Create new file</b> → имя <code>data/dispatcher.json</code>
-        (или просто <code>dispatcher.json</code>) → в содержимое впишите <code>{}</code> →
-        <b>Commit changes</b>.</p>
-        <p><b>Шаг 3. Создайте токен доступа.</b><br>
-        Свой профиль → <b>Settings</b> (в самом низу страницы) → <b>Developer settings</b> →
-        <b>Personal access tokens → Fine-grained tokens</b> → <b>Generate new token</b>.</p>
-        <p style="margin-left:16px;">• <b>Token name</b> — любое, напр. <code>dispatcher</code>.<br>
-        • <b>Expiration</b> — срок (например 90 дней или No expiration).<br>
-        • <b>Repository access</b> → <b>Only select repositories</b> → выберите <code>dispatcher-data</code>.<br>
-        • <b>Permissions → Repository permissions → Contents</b> → <b>Read and write</b>.<br>
-        • Нажмите <b>Generate token</b> и <b>скопируйте</b> строку (<code>github_pat_...</code>).</p>
-        <p><b>Шаг 4. Заполните поля выше:</b> токен, владелец (ваш логин), репозиторий (<code>dispatcher-data</code>),
-        ветка (<code>main</code>), путь (<code>data/dispatcher.json</code>) → <b>Сохранить настройки</b> →
-        <b>Проверить связь</b>.</p>
-        <p><b>Шаг 5. Второй человек</b> открывает то же приложение, создаёт <b>свой</b> токен к тому же репозиторию
-        (или использует общий) и вводит те же настройки.</p>
-      </div>
-      <p class="muted" style="margin-top:10px;">Токен хранится только в вашем браузере и никуда не отправляется, кроме GitHub.
+      <p class="muted" style="margin:0;">Токен хранится только в вашем браузере и никуда не отправляется, кроме GitHub.
       Не передавайте токен третьим лицам.</p>
     </div>
   </section>
@@ -409,13 +387,28 @@ const App = (() => {
       return merged;
     }catch(e){ return structuredClone(DEFAULT); }
   }
-  function persist(){ localStorage.setItem(LSKEY, JSON.stringify(db)); }
+  function persist(){
+    localStorage.setItem(LSKEY, JSON.stringify(db));
+    if(!ghApplyingRemote) ghMarkDirty();
+  }
 
   /* ---------- GitHub sync ---------- */
   const GHKEY = "dispatcher_crm_ghcfg";
   let ghSha = null;            // текущий sha файла данных на GitHub
-  let ghAutoTimer = null;
-  let ghBusy = false;
+  let ghAutoTimer = null;      // таймер авто-загрузки
+  let ghPushTimer = null;      // таймер отложенного авто-сохранения
+  let ghBusy = false;          // идёт запрос к GitHub
+  let ghDirty = false;         // есть несохранённые локальные правки
+  let ghApplyingRemote = false;// сейчас применяем чужие данные (не пушить)
+  let ghAutoOn = false;        // включена ли автосинхронизация
+
+  function ghMarkDirty(){
+    if(!ghAutoOn) return;
+    ghDirty = true;
+    ghStatus("sync","изменения...");
+    if(ghPushTimer) clearTimeout(ghPushTimer);
+    ghPushTimer = setTimeout(()=>ghPush(false), 1500);
+  }
 
   function ghLoad(){
     try{ return JSON.parse(localStorage.getItem(GHKEY)) || {}; }catch(e){ return {}; }
@@ -444,6 +437,18 @@ const App = (() => {
   }
   function ghMsg(t){ const m=document.getElementById("ghMsg"); if(m) m.textContent=t; }
 
+  function ghErrorText(status, raw){
+    const cfg=ghLoad();
+    const base = `GitHub ${status}. `;
+    if(status===401) return base+"Токен неверный или истёк. Проверьте токен во вкладке «Синхронизация».";
+    if(status===403) return base+"Нет прав на запись. У токена должно быть право Contents = Read and write, и доступ к репозиторию "+cfg.repo+".";
+    if(status===404) return base+"Не найден репозиторий/файл. Проверьте: владелец «"+cfg.owner+"», репозиторий «"+cfg.repo+"», ветку «"+cfg.branch+"», путь «"+cfg.path+"». Если файла ещё нет — он создастся при сохранении.";
+    if(status===409) return base+"Конфликт версий (кто-то сохранил раньше). Нажмите «Загрузить», затем снова «Сохранить».";
+    if(status===422) return base+"Неверные данные запроса. Проверьте правильность ветки и пути.";
+    if(status===0 || /Failed to fetch|NetworkError/i.test(raw||"")) return "Нет связи с GitHub. Проверьте интернет или отключите блокировщик/VPN.";
+    return base + (raw||"").slice(0,160);
+  }
+
   function ghSaveConfig(){
     const cfg=ghCfg();
     if(!ghReady(cfg)){ toast("Заполните все поля"); return; }
@@ -459,7 +464,10 @@ const App = (() => {
     if(cfg.repo)  document.getElementById("ghRepo").value=cfg.repo;
     if(cfg.branch)document.getElementById("ghBranch").value=cfg.branch;
     if(cfg.path)  document.getElementById("ghPath").value=cfg.path;
-    ghStatus(cfg.token?"ok":"", cfg.token?"настроено":"офлайн");
+    const auto = localStorage.getItem(GHKEY+"_auto")==="1";
+    document.getElementById("ghAuto").checked = auto;
+    if(auto && ghReady(cfg)){ ghToggleAuto(); }
+    else { ghStatus(cfg.token?"ok":"", cfg.token?"настроено":"офлайн"); }
   }
 
   async function ghFetch(){
@@ -467,7 +475,7 @@ const App = (() => {
     if(!ghReady(cfg)) return null;
     const res=await fetch(ghApi(cfg)+"?ref="+encodeURIComponent(cfg.branch), {headers:ghHeaders(cfg)});
     if(res.status===404) return { missing:true };
-    if(!res.ok) throw new Error("GitHub "+res.status+" "+res.statusText);
+    if(!res.ok){ const t=await res.text(); throw new Error(ghErrorText(res.status, t)); }
     const j=await res.json();
     ghSha=j.sha;
     return { sha:j.sha, data:JSON.parse(b64dec(j.content)) };
@@ -489,13 +497,33 @@ const App = (() => {
       const r=await ghFetch();
       if(!r){ if(manual) toast("Сначала настройте синхронизацию"); ghStatus("","офлайн"); return; }
       if(r.missing){ if(manual) toast("На GitHub ещё нет файла данных"); ghStatus("ok","настроено"); return; }
+      // если есть локальные несохранённые правки — не затираем их чужими данными
+      if(ghAutoOn && ghDirty && !manual){
+        ghStatus("sync","есть локальные правки...");
+        return;
+      }
+      const incoming = JSON.stringify(r.data);
+      if(incoming === JSON.stringify(db)){ ghStatus("ok","синхронизировано"); return; }
+      ghApplyingRemote = true;
       db=Object.assign(structuredClone(DEFAULT), r.data);
       if(!Array.isArray(db.slots)||!db.slots.length) db.slots=structuredClone(DEFAULT.slots);
       persist(); renderAll();
+      ghApplyingRemote = false;
+      ghDirty = false;
       ghStatus("ok","синхронизировано");
       if(manual) toast("Загружено из GitHub");
     }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка загрузки: "+e.message); if(manual) toast("Ошибка загрузки"); }
     finally{ ghBusy=false; }
+  }
+
+  async function ghPutOnce(cfg, sha){
+    const body={
+      message: "dispatcher: обновление данных "+new Date().toISOString(),
+      content: b64enc(JSON.stringify(db,null,2)),
+      branch: cfg.branch
+    };
+    if(sha) body.sha=sha;
+    return fetch(ghApi(cfg), {method:"PUT", headers:Object.assign({"Content-Type":"application/json"}, ghHeaders(cfg)), body:JSON.stringify(body)});
   }
 
   async function ghPush(manual){
@@ -507,15 +535,14 @@ const App = (() => {
       // узнаём актуальный sha, чтобы не перезаписать чужое молча
       let cur=null;
       try{ cur=await ghFetch(); }catch(e){}
-      const body={
-        message: "dispatcher: обновление данных "+new Date().toISOString(),
-        content: b64enc(JSON.stringify(db,null,2)),
-        branch: cfg.branch
-      };
-      if(cur && cur.sha) body.sha=cur.sha;
-      const res=await fetch(ghApi(cfg), {method:"PUT", headers:Object.assign({"Content-Type":"application/json"}, ghHeaders(cfg)), body:JSON.stringify(body)});
-      if(!res.ok){ const t=await res.text(); throw new Error("GitHub "+res.status+" "+t.slice(0,120)); }
+      let res=await ghPutOnce(cfg, cur && cur.sha);
+      if(res.status===409){ // конфликт — обновляем sha и пробуем ещё раз
+        try{ cur=await ghFetch(); }catch(e){}
+        res=await ghPutOnce(cfg, cur && cur.sha);
+      }
+      if(!res.ok){ const t=await res.text(); throw new Error(ghErrorText(res.status, t)); }
       const j=await res.json(); ghSha=j.content && j.content.sha;
+      ghDirty=false;
       ghStatus("ok","сохранено");
       if(manual) toast("Сохранено в GitHub");
     }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка сохранения: "+e.message); if(manual) toast("Ошибка сохранения"); }
@@ -524,9 +551,19 @@ const App = (() => {
 
   function ghToggleAuto(){
     const on=document.getElementById("ghAuto").checked;
+    ghAutoOn = on;
+    localStorage.setItem(GHKEY+"_auto", on ? "1" : "0");
     if(ghAutoTimer){ clearInterval(ghAutoTimer); ghAutoTimer=null; }
-    if(on){ ghAutoTimer=setInterval(()=>ghPull(false), 15000); toast("Автосинхронизация включена"); }
-    else { toast("Автосинхронизация выключена"); }
+    if(on){
+      ghAutoTimer=setInterval(()=>ghPull(false), 15000);
+      // если есть несохранённые правки — отправим сразу
+      if(ghDirty) ghPush(false);
+      ghStatus("ok","авто включено");
+      toast("Автосинхронизация включена");
+    }else{
+      ghStatus("ok","настроено");
+      toast("Автосинхронизация выключена");
+    }
   }
 
   /* ---------- date helpers ---------- */
