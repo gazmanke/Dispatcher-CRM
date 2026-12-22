@@ -76,6 +76,9 @@
   table.grid.month .chip{padding:2px 4px;margin:2px 0;font-size:10px;line-height:1.25;border-left-width:3px;}
   table.grid.month .chip .obj{font-size:10px;}
   /* разделитель недель в месячном виде */
+  table.grid thead th.holiday{background:#8e2020 !important;color:#fff;}
+  table.grid td.daycell.holiday{background:#fdecec;}
+  table.grid td.daycell.holiday:hover{background:#fbdada;}
   table.grid.month th.newweek,table.grid.month td.newweek{border-left:3px solid var(--amber);}
   table.grid.month thead th.newweek{box-shadow:inset 3px 0 0 var(--amber);}
   .mode-hint{font-size:11px;color:var(--muted);}
@@ -119,6 +122,10 @@
   .clients-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;}
   .cc-reg{font-size:11px;color:var(--amber);font-weight:600;margin-top:4px;}
   .cc-reg.overdue{color:var(--red);}
+  .holiday-list{display:flex;flex-wrap:wrap;gap:6px;}
+  .hol-chip{background:#fdecec;border:1px solid #e3b0b0;color:#8e2020;border-radius:7px;padding:4px 8px;font-size:12.5px;
+    display:inline-flex;align-items:center;gap:6px;}
+  .hol-chip button{background:transparent;color:#8e2020;padding:0 2px;font-weight:700;}
   .client-card{border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:10px;padding:10px 12px;
     background:#fbfcfe;cursor:pointer;transition:.12s;}
   .client-card:hover{background:#eaf2fd;border-left-color:var(--green);box-shadow:0 2px 8px rgba(20,40,80,.08);}
@@ -292,6 +299,19 @@
       <h3>Слоты времени <span class="muted">(длительность в часах — для подсчёта часов в отчётах)</span></h3>
       <div class="list-mgr" id="slotMgr"></div>
     </div>
+    <div class="card">
+      <h3>Праздничные дни <span class="muted">(нерабочие будни — отмечаются в сетке красным)</span></h3>
+      <p class="muted">Добавьте даты вручную или загрузите производственный календарь РФ на текущий год.</p>
+      <div class="row" style="margin-bottom:10px;">
+        <label class="fld">Дата<input type="date" id="holDate"></label>
+        <button class="primary small" onclick="App.addHoliday()">+ Добавить дату</button>
+        <label class="fld">Год
+          <input type="number" id="holYear" min="2015" max="2035" style="width:110px;">
+        </label>
+        <button class="small" onclick="App.loadProdCalendar()">Загрузить производственный календарь (РФ)</button>
+      </div>
+      <div id="holidayList" class="holiday-list"></div>
+    </div>
   </section>
 
   <!-- SYNC -->
@@ -441,6 +461,7 @@ const DEFAULT = {
     {name:"13:00", hours:1},{name:"14:00", hours:1},{name:"15:00", hours:1},{name:"16:00", hours:1},
     {name:"Ночь", hours:8}
   ],
+  holidays: [],       // нерабочие дни по производственному календарю (YYYY-MM-DD), будни
   entries: []
 };
 
@@ -465,6 +486,7 @@ const App = (() => {
     if(!Array.isArray(merged.slots)||!merged.slots.length) merged.slots = structuredClone(DEFAULT.slots);
     merged.objects = migrateObjects(merged.objects);
     if(!Array.isArray(merged.entries)) merged.entries = [];
+    if(!Array.isArray(merged.holidays)) merged.holidays = [];
     merged.schemaVersion = SCHEMA_VERSION;
     return merged;
   }
@@ -692,6 +714,45 @@ const App = (() => {
     return Math.ceil((((t-y0)/86400000)+1)/7);
   }
 
+  /* ---------- праздники (производственный календарь) ---------- */
+  function isHoliday(ds){ return Array.isArray(db.holidays) && db.holidays.indexOf(ds)>=0; }
+  function toggleHoliday(ds){
+    if(!Array.isArray(db.holidays)) db.holidays=[];
+    const i=db.holidays.indexOf(ds);
+    if(i>=0) db.holidays.splice(i,1); else db.holidays.push(ds);
+    db.holidays.sort();
+    persist(); renderGrid(); renderHolidays();
+  }
+  async function loadProdCalendar(){
+    const yrEl = document.getElementById("holYear");
+    const yr = (yrEl && parseInt(yrEl.value)) || refDate.getFullYear();
+    try{
+      toast("Загрузка календаря "+yr+"...");
+      const res = await fetch("https://isdayoff.ru/api/getdata?year="+yr+"&cc=ru&pre=1&covid=1");
+      if(!res.ok) throw new Error("HTTP "+res.status);
+      const txt = (await res.text()).trim();
+      // ответ: строка из 0/1/2... по дням года, 1 = нерабочий
+      const start = new Date(yr,0,1);
+      const arr=[];
+      for(let i=0;i<txt.length;i++){
+        const ch=txt[i];
+        if(ch==="1"){   // нерабочий
+          const d=addDays(start,i);
+          const w=d.getDay();
+          if(w!==0 && w!==6) arr.push(iso(d));   // только будни (праздники)
+        }
+      }
+      // объединяем с уже добавленными вручную
+      const set=new Set(db.holidays||[]);
+      arr.forEach(x=>set.add(x));
+      db.holidays=[...set].sort();
+      persist(); renderGrid(); renderHolidays();
+      toast("Загружено праздников: "+arr.length+" (за "+yr+" год)");
+    }catch(e){
+      toast("Не удалось загрузить календарь: "+e.message);
+    }
+  }
+
   /* days list for current mode/refDate */
   function isWeekend(d){ const w=d.getDay(); return w===0||w===6; }
   function periodDays(){
@@ -777,11 +838,14 @@ const App = (() => {
     const compact = (mode!=="week");   // месяц и период — компактный вид
     let h='<thead><tr><th class="corner">Время</th>';
     days.forEach(d=>{
+      const ds=iso(d);
       const newWeek = (d.getDay()===1);   // понедельник — начало новой недели
+      const hol = isHoliday(ds);
       const label = compact
         ? d.getDate()+'<br><span style="font-weight:400;font-size:10px;">'+DOW[(d.getDay()+6)%7]+'</span>'
         : DOW[(d.getDay()+6)%7]+'<br><span style="font-weight:400;font-size:11px;">'+d.getDate()+'</span>';
-      h+=`<th class="${newWeek&&compact?'newweek':''}">${label}</th>`;
+      const cls=[newWeek&&compact?"newweek":"", hol?"holiday":""].filter(Boolean).join(" ");
+      h+=`<th class="${cls}" title="${hol?'Праздничный (нерабочий) день':''}">${hol?'🎉':''}${label}</th>`;
     });
     h+='</tr></thead><tbody>';
 
@@ -807,7 +871,9 @@ const App = (() => {
           </div>`;
         });
         if(!list.length) inner='<div class="celladd">+</div>';
-        h+=`<td class="daycell${newWeek&&compact?' newweek':''}" onclick="App.openEditor('${ds}','${escAttr(slot.name)}',null)">${inner}</td>`;
+        const hol = isHoliday(ds);
+        const cellCls=["daycell", newWeek&&compact?"newweek":"", hol?"holiday":""].filter(Boolean).join(" ");
+        h+=`<td class="${cellCls}" onclick="App.openEditor('${ds}','${escAttr(slot.name)}',null)">${inner}</td>`;
       });
       h+='</tr>';
     });
@@ -1079,7 +1145,35 @@ const App = (() => {
     });
     renderClients();
     renderSlots();
+    renderHolidays();
   }
+  function renderHolidays(){
+    const box=document.getElementById("holidayList");
+    if(!box) return;
+    const yrEl=document.getElementById("holYear");
+    if(yrEl && !yrEl.value) yrEl.value = refDate.getFullYear();
+    const list=(db.holidays||[]).slice().sort();
+    if(!list.length){ box.innerHTML=`<span class="muted">Праздники не заданы.</span>`; return; }
+    let h="";
+    list.forEach(ds=>{
+      const d=parseISO(ds);
+      const label=d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})+" "+DOW[(d.getDay()+6)%7];
+      h+=`<span class="hol-chip">🎉 ${label}<button onclick="App.delHoliday('${ds}')">✕</button></span>`;
+    });
+    box.innerHTML=h;
+  }
+  function addHoliday(){
+    const el=document.getElementById("holDate");
+    const v=el.value;
+    if(!v){ toast("Выберите дату"); return; }
+    if(isHoliday(v)){ toast("Уже добавлено"); return; }
+    if(!Array.isArray(db.holidays)) db.holidays=[];
+    db.holidays.push(v); db.holidays.sort();
+    el.value="";
+    persist(); renderGrid(); renderHolidays();
+    toast("Праздник добавлен");
+  }
+  function delHoliday(ds){ toggleHoliday(ds); }
 
   /* ---------- CLIENTS (база клиентов) ---------- */
   let clientSearchQ="";
@@ -1399,7 +1493,8 @@ const App = (() => {
            exportJSON, importJSON, exportCSV, clearAll, thisMonth, allTime,
            ghSaveConfig, ghTest, ghPull, ghPush, ghToggleAuto,
            openClient, closeClient, saveClient, deleteClient, setClientSearch, openClientByName,
-           onClientRegChange, renderReminders, planFromReminder, markDone };
+           onClientRegChange, renderReminders, planFromReminder, markDone,
+           addHoliday, delHoliday, loadProdCalendar, renderHolidays, toggleHoliday };
 })();
 </script>
 </body>
