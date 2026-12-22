@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Диспетчерская CRM — загрузка выездных специалистов</title>
+<style>
+  :root{
+    --blue:#1f4e78; --blue2:#2e75b6; --bg:#f4f6fa; --card:#ffffff;
+    --line:#d7dee8; --text:#1c2733; --muted:#7b8794; --green:#548235;
+    --red:#c0392b; --amber:#c55a11; --yellow:#fff3cd;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{font-family:"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px;}
+  header{background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;padding:14px 22px;
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+  header h1{font-size:18px;margin:0;font-weight:600;}
+  header .sub{font-size:12px;opacity:.85;margin-top:2px;}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;}
+  button{border:none;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;font-weight:600;
+    background:#fff;color:var(--blue);transition:.15s;}
+  button:hover{filter:brightness(0.96);}
+  button.primary{background:var(--green);color:#fff;}
+  button.ghost{background:rgba(255,255,255,.15);color:#fff;}
+  .ghstat{font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.15);color:#fff;white-space:nowrap;}
+  .ghstat.ok{background:#2e7d32;}
+  .ghstat.err{background:#c0392b;}
+  .ghstat.sync{background:#c55a11;}
+  button.small{padding:5px 10px;font-size:12px;}
+  button.danger{background:var(--red);color:#fff;}
+  button.seg{border-radius:0;padding:8px 16px;}
+  .segwrap{display:inline-flex;border-radius:8px;overflow:hidden;border:1px solid var(--line);}
+  .segwrap button{background:#fff;color:var(--blue);}
+  .segwrap button.active{background:var(--blue);color:#fff;}
+  nav.tabs{display:flex;gap:4px;background:var(--blue);padding:0 14px;flex-wrap:wrap;}
+  nav.tabs button{border-radius:8px 8px 0 0;background:transparent;color:#cfe0f2;padding:10px 18px;}
+  nav.tabs button.active{background:var(--bg);color:var(--blue);}
+  main{padding:18px 22px;max-width:1700px;margin:0 auto;}
+  .panel{display:none;}
+  .panel.active{display:block;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px;
+    box-shadow:0 1px 3px rgba(20,40,80,.05);}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:center;}
+  .row.between{justify-content:space-between;}
+  label.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:600;}
+  input,select,textarea{font-family:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);
+    border-radius:8px;color:var(--text);background:#fff;}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--blue2);outline-offset:0;}
+  .muted{color:var(--muted);font-size:12px;}
+  h2{font-size:16px;margin:0 0 12px;color:var(--blue);}
+  h3{font-size:14px;margin:0 0 8px;color:var(--blue);}
+  table{border-collapse:collapse;width:100%;font-size:13px;}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;}
+  th{background:var(--blue);color:#fff;font-weight:600;text-align:center;}
+  td.num,th.num{text-align:center;}
+  tr.total td{background:#e8eef7;font-weight:700;}
+
+  /* grid */
+  .gridwrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff;max-height:72vh;}
+  table.grid{border-collapse:separate;border-spacing:0;}
+  table.grid th,table.grid td{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);}
+  table.grid thead th{background:var(--blue);color:#fff;text-align:center;padding:6px 4px;position:sticky;top:0;z-index:3;}
+  table.grid thead th.wknd{background:var(--amber);}
+  table.grid thead th.corner{position:sticky;left:0;top:0;z-index:4;background:var(--blue);}
+  table.grid th.timecol,table.grid td.timecol{position:sticky;left:0;z-index:2;background:#eef3fa;
+    font-weight:700;min-width:90px;width:90px;text-align:center;border-right:2px solid var(--line);}
+  table.grid td.timecol .dur{display:block;font-size:10px;color:var(--muted);font-weight:400;}
+  table.grid td.daycell{min-width:170px;vertical-align:top;padding:4px;transition:.12s;cursor:pointer;}
+  table.grid td.daycell.wknd{background:#fdf7ee;}
+  table.grid td.daycell:hover{background:#eaf2fd;}
+  /* компактный месячный вид: весь месяц по ширине без горизонтального скролла */
+  table.grid.month{width:100%;table-layout:fixed;}
+  table.grid.month td.daycell{min-width:0;width:auto;padding:2px;}
+  table.grid.month td.timecol{min-width:46px;width:46px;font-size:12px;}
+  table.grid.month .chip{padding:2px 4px;margin:2px 0;font-size:10px;line-height:1.25;border-left-width:3px;}
+  table.grid.month .chip .obj{font-size:10px;}
+  /* разделитель недель в месячном виде */
+  table.grid.month th.newweek,table.grid.month td.newweek{border-left:3px solid var(--amber);}
+  table.grid.month thead th.newweek{box-shadow:inset 3px 0 0 var(--amber);}
+  .mode-hint{font-size:11px;color:var(--muted);}
+  .chip{display:block;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:7px;
+    padding:4px 6px;margin:3px 0;font-size:11.5px;line-height:1.35;background:#fbfcfe;text-align:left;}
+  .chip.nopay{border-left-color:var(--red);background:#ffecec;}
+  .chip.self{border-left-color:var(--amber);}
+  .chip .obj{font-weight:700;color:var(--blue);}
+  .chip .who{color:var(--text);}
+  .chip .dz{color:var(--green);}
+  .chip .typ{color:var(--amber);}
+  .chip .tm{color:var(--muted);font-weight:600;}
+  .badge{display:inline-block;font-size:9.5px;font-weight:700;padding:0 4px;border-radius:5px;background:var(--red);color:#fff;margin-left:4px;}
+  .celladd{color:#b8c3d1;font-size:16px;text-align:center;padding:2px;}
+
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(15,25,40,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:16px;}
+  .modal.show{display:flex;}
+  .modal .box{background:#fff;border-radius:14px;max-width:540px;width:100%;padding:20px 22px;max-height:92vh;overflow:auto;}
+  .modal h3{margin-top:0;font-size:16px;}
+  .modal .fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .modal .fields .full{grid-column:1/-1;}
+  .modal .actions{display:flex;justify-content:space-between;margin-top:18px;gap:8px;}
+  .pill{display:inline-block;background:#eef3fa;border-radius:20px;padding:3px 10px;font-size:12px;color:var(--blue);font-weight:600;}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--blue);color:#fff;
+    padding:10px 18px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:80;}
+  .toast.show{opacity:1;}
+  .stat{display:flex;gap:16px;flex-wrap:wrap;}
+  .stat .box{background:#f2f6fc;border-radius:10px;padding:10px 16px;min-width:130px;}
+  .stat .box .n{font-size:22px;font-weight:700;color:var(--blue);}
+  .stat .box .l{font-size:12px;color:var(--muted);}
+  .list-mgr{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;}
+  .list-mgr .mcol h3{margin-bottom:6px;}
+  .list-mgr ul{list-style:none;margin:0 0 8px;padding:0;max-height:260px;overflow:auto;}
+  .list-mgr li{display:flex;justify-content:space-between;align-items:center;background:#f7f9fc;border:1px solid var(--line);
+    border-radius:8px;padding:5px 8px;margin-bottom:5px;font-size:13px;}
+  .list-mgr li button{background:transparent;color:var(--red);padding:2px 6px;font-weight:700;}
+  .addrow{display:flex;gap:6px;}
+  .addrow input{flex:1;}
+  .combo{position:relative;}
+  .combo input{width:100%;}
+  .combo-list{position:absolute;left:0;right:0;top:100%;margin-top:2px;background:#fff;border:1px solid var(--line);
+    border-radius:8px;box-shadow:0 6px 18px rgba(20,40,80,.15);max-height:240px;overflow:auto;z-index:60;display:none;}
+  .combo-list.show{display:block;}
+  .combo-list .opt{padding:7px 10px;cursor:pointer;font-size:13px;}
+  .combo-list .opt:hover,.combo-list .opt.active{background:#e8f1fc;}
+  .combo-list .opt .mark{background:#ffe89a;border-radius:3px;}
+  .combo-list .opt.newopt{color:var(--green);font-weight:600;border-top:1px solid var(--line);}
+  .combo-list .empty{padding:7px 10px;color:var(--muted);font-size:12px;}
+  @media(max-width:640px){ .modal .fields{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Диспетчерская CRM</h1>
+    <div class="sub">Контроль загрузки выездных специалистов — неделя / месяц</div>
+  </div>
+  <div class="toolbar">
+    <span class="ghstat" id="ghStat" title="Статус синхронизации">● офлайн</span>
+    <button class="ghost" id="ghPullBtn" onclick="App.ghPull()">Загрузить</button>
+    <button class="ghost" id="ghPushBtn" onclick="App.ghPush()">Сохранить</button>
+    <button class="ghost" onclick="App.backup()" title="Скачать резервную копию всех данных">Резервная копия</button>
+    <button class="ghost" onclick="App.importJSON()">Импорт JSON</button>
+    <button class="ghost" onclick="App.exportCSV()">Экспорт CSV</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="week" class="active">Рабочее окно</button>
+  <button data-tab="journal">Журнал выездов</button>
+  <button data-tab="reports">Отчёты</button>
+  <button data-tab="settings">Справочники</button>
+  <button data-tab="sync">Синхронизация</button>
+</nav>
+
+<main>
+  <!-- WEEK -->
+  <section class="panel active" id="panel-week">
+    <div class="card">
+      <div class="row between">
+        <div class="row">
+          <div class="segwrap" style="align-items:center;">
+            <button id="segPrev" class="seg" onclick="App.shift(-1)">&larr;</button>
+            <button class="seg" id="todayBtn" onclick="App.goToday()">Текущая неделя</button>
+            <button id="segNext" class="seg" onclick="App.shift(1)">&rarr;</button>
+            <span class="pill" id="weekInfo" style="margin:0 10px;background:#fff;color:var(--blue);"></span>
+          </div>
+          <div class="segwrap">
+            <button id="modeWeek" class="seg active" onclick="App.setMode('week')">Неделя</button>
+            <button id="modeMonth" class="seg" onclick="App.setMode('month')">Месяц</button>
+            <button id="modeRange" class="seg" onclick="App.setMode('range')">Период</button>
+          </div>
+          <label class="fld" id="refDateBox" style="display:none;">Дата
+            <input type="date" id="refDate" onchange="App.renderGrid()">
+          </label>
+          <label class="fld" id="monthBox" style="display:none;">Месяц
+            <input type="month" id="refMonth" onchange="App.onMonthChange()">
+          </label>
+          <label class="fld" id="fromBox" style="display:none;">С
+            <input type="date" id="pFrom" onchange="App.renderGrid()">
+          </label>
+          <label class="fld" id="toBox" style="display:none;">По
+            <input type="date" id="pTo" onchange="App.renderGrid()">
+          </label>
+          <span class="pill" id="rangeLabel"></span>
+        </div>
+        <span class="muted">Клик по пустой ячейке — добавить выезд. Клик по карточке — изменить.</span>
+      </div>
+    </div>
+    <div class="gridwrap"><table class="grid" id="weekGrid"></table></div>
+    <div class="card" style="margin-top:16px;">
+      <h3>Итоги периода</h3>
+      <div id="periodStats" class="stat"></div>
+    </div>
+  </section>
+
+  <!-- JOURNAL -->
+  <section class="panel" id="panel-journal">
+    <div class="card">
+      <div class="row between">
+        <h2 style="margin:0;">Журнал выездов</h2>
+        <div class="row">
+          <label class="fld">С даты<input type="date" id="jFrom" onchange="App.renderJournal()"></label>
+          <label class="fld">По дату<input type="date" id="jTo" onchange="App.renderJournal()"></label>
+          <button class="small" onclick="App.clearJournalFilter()">Сбросить</button>
+          <button class="primary small" onclick="App.openEditor(null,null,null)">+ Выезд</button>
+        </div>
+      </div>
+      <div style="overflow:auto;max-height:70vh;margin-top:12px;">
+        <table id="journalTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- REPORTS -->
+  <section class="panel" id="panel-reports">
+    <div class="card">
+      <div class="row between">
+        <h2 style="margin:0;">Отчёты — кто сколько сделал</h2>
+        <div class="row">
+          <label class="fld">С даты<input type="date" id="rFrom" onchange="App.renderReports()"></label>
+          <label class="fld">По дату<input type="date" id="rTo" onchange="App.renderReports()"></label>
+          <button class="small" onclick="App.thisMonth()">Текущий месяц</button>
+          <button class="small" onclick="App.allTime()">Всё время</button>
+        </div>
+      </div>
+      <div id="reportStats" class="stat" style="margin-top:12px;"></div>
+    </div>
+    <div class="row" style="align-items:stretch;">
+      <div class="card" style="flex:1;min-width:320px;">
+        <h3>По водителям</h3>
+        <table id="repDrivers"></table>
+      </div>
+      <div class="card" style="flex:1;min-width:320px;">
+        <h3>По дезинфекторам</h3>
+        <table id="repDezs"></table>
+      </div>
+    </div>
+    <div class="row" style="align-items:stretch;">
+      <div class="card" style="flex:1;min-width:320px;">
+        <h3>Загрузка по слотам времени</h3>
+        <table id="repSlots"></table>
+      </div>
+      <div class="card" style="flex:1;min-width:320px;">
+        <h3>Загрузка по объектам</h3>
+        <div style="overflow:auto;max-height:60vh;"><table id="repObjects"></table></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Загрузка по дням</h3>
+      <div style="overflow:auto;max-height:60vh;"><table id="repDays"></table></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="panel" id="panel-settings">
+    <div class="card">
+      <h2>Справочники</h2>
+      <p class="muted">Эти значения появляются в выпадающих списках при заполнении выезда.</p>
+      <div class="list-mgr" id="listMgr"></div>
+    </div>
+    <div class="card">
+      <h3>Слоты времени <span class="muted">(длительность в часах — для подсчёта часов в отчётах)</span></h3>
+      <div class="list-mgr" id="slotMgr"></div>
+    </div>
+    <div class="card">
+      <h3>Опасная зона</h3>
+      <button class="danger small" onclick="App.clearAll()">Удалить все данные</button>
+      <span class="muted">— сброс к значениям по умолчанию, выезды удаляются.</span>
+    </div>
+  </section>
+
+  <!-- SYNC -->
+  <section class="panel" id="panel-sync">
+    <div class="card">
+      <h2>Синхронизация через GitHub</h2>
+      <p class="muted">Данные хранятся в JSON-файле внутри вашего GitHub-репозитория. Оба пользователя
+      подключаются к одному файлу и видят общие изменения.</p>
+      <div class="fields" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:760px;">
+        <label class="fld full" style="grid-column:1/-1;">Личный токен GitHub (PAT)
+          <input type="password" id="ghToken" placeholder="ghp_... или github_pat_...">
+        </label>
+        <label class="fld">Владелец репозитория
+          <input type="text" id="ghOwner" placeholder="например, ivanov">
+        </label>
+        <label class="fld">Репозиторий
+          <input type="text" id="ghRepo" placeholder="например, dispatcher">
+        </label>
+        <label class="fld">Ветка
+          <input type="text" id="ghBranch" placeholder="main">
+        </label>
+        <label class="fld">Путь к файлу данных
+          <input type="text" id="ghPath" placeholder="data/dispatcher.json">
+        </label>
+      </div>
+      <div class="row" style="margin-top:14px;">
+        <button class="primary" onclick="App.ghSaveConfig()">Сохранить настройки</button>
+        <button onclick="App.ghTest()">Проверить связь</button>
+        <button onclick="App.ghPull(true)">Загрузить из GitHub</button>
+        <button onclick="App.ghPush(true)">Сохранить в GitHub</button>
+      </div>
+      <label class="row" style="margin-top:14px;gap:8px;align-items:center;">
+        <input type="checkbox" id="ghAuto" onchange="App.ghToggleAuto()" style="width:auto;">
+        <span>Автосинхронизация (загрузка каждые 15 сек)</span>
+      </label>
+      <p class="muted" id="ghMsg" style="margin-top:12px;"></p>
+    </div>
+    <div class="card">
+      <h3>Пошаговая настройка (один раз)</h3>
+      <div style="line-height:1.8;font-size:13.5px;">
+        <p><b>Шаг 1. Создайте репозиторий для данных (приватный).</b><br>
+        GitHub → кнопка <b>New repository</b> → имя, например <code>dispatcher-data</code> → поставьте
+        <b>Private</b> → <b>Create repository</b>.</p>
+        <p><b>Шаг 2. Создайте файл данных.</b><br>
+        В репозитории → <b>Add file → Create new file</b> → имя <code>data/dispatcher.json</code>
+        (или просто <code>dispatcher.json</code>) → в содержимое впишите <code>{}</code> →
+        <b>Commit changes</b>.</p>
+        <p><b>Шаг 3. Создайте токен доступа.</b><br>
+        Свой профиль → <b>Settings</b> (в самом низу страницы) → <b>Developer settings</b> →
+        <b>Personal access tokens → Fine-grained tokens</b> → <b>Generate new token</b>.</p>
+        <p style="margin-left:16px;">• <b>Token name</b> — любое, напр. <code>dispatcher</code>.<br>
+        • <b>Expiration</b> — срок (например 90 дней или No expiration).<br>
+        • <b>Repository access</b> → <b>Only select repositories</b> → выберите <code>dispatcher-data</code>.<br>
+        • <b>Permissions → Repository permissions → Contents</b> → <b>Read and write</b>.<br>
+        • Нажмите <b>Generate token</b> и <b>скопируйте</b> строку (<code>github_pat_...</code>).</p>
+        <p><b>Шаг 4. Заполните поля выше:</b> токен, владелец (ваш логин), репозиторий (<code>dispatcher-data</code>),
+        ветка (<code>main</code>), путь (<code>data/dispatcher.json</code>) → <b>Сохранить настройки</b> →
+        <b>Проверить связь</b>.</p>
+        <p><b>Шаг 5. Второй человек</b> открывает то же приложение, создаёт <b>свой</b> токен к тому же репозиторию
+        (или использует общий) и вводит те же настройки.</p>
+      </div>
+      <p class="muted" style="margin-top:10px;">Токен хранится только в вашем браузере и никуда не отправляется, кроме GitHub.
+      Не передавайте токен третьим лицам.</p>
+    </div>
+  </section>
+</main>
+
+<!-- MODAL -->
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="modalTitle">Выезд</h3>
+    <div class="fields">
+      <label class="fld">Дата<input type="date" id="mDate"></label>
+      <label class="fld">Время (слот)<select id="mSlot"></select></label>
+      <label class="fld full">Объект
+        <div class="combo">
+          <input type="text" id="mObject" autocomplete="off" placeholder="Начните вводить название объекта...">
+          <div class="combo-list" id="objList"></div>
+        </div>
+      </label>
+      <label class="fld">Водитель<select id="mDriver"></select></label>
+      <label class="fld">Тип работ<select id="mType"></select></label>
+      <label class="fld">Дезинфектор 1<select id="mDez1"></select></label>
+      <label class="fld">Дезинфектор 2<select id="mDez2"></select></label>
+      <label class="fld">Оплата<select id="mPaid">
+        <option value="">—</option>
+        <option value="1">Оплачено</option>
+        <option value="0">НЕ оплачено</option>
+      </select></label>
+      <label class="fld">Начало<input type="time" id="mStart"></label>
+      <label class="fld">Окончание<input type="time" id="mEnd"></label>
+      <label class="fld full">Примечание<input type="text" id="mNote"></label>
+    </div>
+    <div class="actions">
+      <button class="danger" id="mDelete" onclick="App.deleteEntry()">Удалить</button>
+      <div class="row">
+        <button onclick="App.closeModal()">Отмена</button>
+        <button class="primary" onclick="App.saveEntry()">Сохранить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<input type="file" id="fileInput" accept=".json" style="display:none;">
+
+<script>
+"use strict";
+const LSKEY = "dispatcher_crm_v2";
+
+const DEFAULT = {
+  drivers: ["Водитель 1","Водитель 2"],
+  dezs: ["Дезинфектор 1","Дезинфектор 2"],
+  types: ["Туман","Ловушки","Приедут сами"],
+  objects: ["Склад №1","Магазин Пятёрочка","Школа №5","Детский сад Ромашка",
+            "Кафе Уют","БЦ Вавилон","Аптека №7","Мясокомбинат"],
+  slots: [
+    {name:"9:00", hours:1},{name:"10:00", hours:1},{name:"11:00", hours:1},{name:"12:00", hours:1},
+    {name:"13:00", hours:1},{name:"14:00", hours:1},{name:"15:00", hours:1},{name:"16:00", hours:1},
+    {name:"Ночь", hours:8}
+  ],
+  entries: []
+};
+
+const App = (() => {
+  let db = load();
+  let editId = null;
+  let mode = "week";              // week | month | range
+  let refDate = new Date();       // любая дата выбранного периода
+  let pFrom = null, pTo = null;   // границы для режима "Период"
+
+  /* ---------- storage ---------- */
+  function load(){
+    try{
+      const raw = localStorage.getItem(LSKEY);
+      if(!raw) return structuredClone(DEFAULT);
+      const d = JSON.parse(raw);
+      const merged = Object.assign(structuredClone(DEFAULT), d);
+      if(!Array.isArray(merged.slots)||!merged.slots.length) merged.slots = structuredClone(DEFAULT.slots);
+      return merged;
+    }catch(e){ return structuredClone(DEFAULT); }
+  }
+  function persist(){ localStorage.setItem(LSKEY, JSON.stringify(db)); }
+
+  /* ---------- GitHub sync ---------- */
+  const GHKEY = "dispatcher_crm_ghcfg";
+  let ghSha = null;            // текущий sha файла данных на GitHub
+  let ghAutoTimer = null;
+  let ghBusy = false;
+
+  function ghLoad(){
+    try{ return JSON.parse(localStorage.getItem(GHKEY)) || {}; }catch(e){ return {}; }
+  }
+  function ghStore(cfg){ localStorage.setItem(GHKEY, JSON.stringify(cfg)); }
+  function ghCfg(){
+    return {
+      token: document.getElementById("ghToken").value.trim(),
+      owner: document.getElementById("ghOwner").value.trim(),
+      repo:  document.getElementById("ghRepo").value.trim(),
+      branch:document.getElementById("ghBranch").value.trim() || "main",
+      path:  document.getElementById("ghPath").value.trim() || "data/dispatcher.json"
+    };
+  }
+  function ghReady(cfg){ return cfg.token && cfg.owner && cfg.repo && cfg.path; }
+  function ghApi(cfg){ return `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURIComponent(cfg.path)}`; }
+  function ghHeaders(cfg){ return { "Authorization":"Bearer "+cfg.token, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28" }; }
+  function b64enc(str){ return btoa(unescape(encodeURIComponent(str))); }
+  function b64dec(str){ return decodeURIComponent(escape(atob(str.replace(/\n/g,"")))); }
+
+  function ghStatus(state, text){
+    const el=document.getElementById("ghStat");
+    if(!el) return;
+    el.className = "ghstat "+(state||"");
+    el.textContent = "● "+(text||"офлайн");
+  }
+  function ghMsg(t){ const m=document.getElementById("ghMsg"); if(m) m.textContent=t; }
+
+  function ghSaveConfig(){
+    const cfg=ghCfg();
+    if(!ghReady(cfg)){ toast("Заполните все поля"); return; }
+    ghStore(cfg);
+    ghStatus("ok","настроено");
+    ghMsg("Настройки сохранены.");
+    toast("Настройки сохранены");
+  }
+  function ghInitForm(){
+    const cfg=ghLoad();
+    if(cfg.token) document.getElementById("ghToken").value=cfg.token;
+    if(cfg.owner) document.getElementById("ghOwner").value=cfg.owner;
+    if(cfg.repo)  document.getElementById("ghRepo").value=cfg.repo;
+    if(cfg.branch)document.getElementById("ghBranch").value=cfg.branch;
+    if(cfg.path)  document.getElementById("ghPath").value=cfg.path;
+    ghStatus(cfg.token?"ok":"", cfg.token?"настроено":"офлайн");
+  }
+
+  async function ghFetch(){
+    const cfg=ghLoad();
+    if(!ghReady(cfg)) return null;
+    const res=await fetch(ghApi(cfg)+"?ref="+encodeURIComponent(cfg.branch), {headers:ghHeaders(cfg)});
+    if(res.status===404) return { missing:true };
+    if(!res.ok) throw new Error("GitHub "+res.status+" "+res.statusText);
+    const j=await res.json();
+    ghSha=j.sha;
+    return { sha:j.sha, data:JSON.parse(b64dec(j.content)) };
+  }
+
+  async function ghTest(){
+    try{
+      ghStatus("sync","проверка...");
+      const r=await ghFetch();
+      if(r && r.missing){ ghStatus("ok","связь есть (файла ещё нет)"); ghMsg("Связь установлена. Файла данных пока нет — он создастся при сохранении."); }
+      else { ghStatus("ok","связь есть"); ghMsg("Связь установлена. Файл найден."); }
+    }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка: "+e.message); toast("Ошибка связи"); }
+  }
+
+  async function ghPull(manual){
+    if(ghBusy) return;
+    try{
+      ghBusy=true; ghStatus("sync","загрузка...");
+      const r=await ghFetch();
+      if(!r){ if(manual) toast("Сначала настройте синхронизацию"); ghStatus("","офлайн"); return; }
+      if(r.missing){ if(manual) toast("На GitHub ещё нет файла данных"); ghStatus("ok","настроено"); return; }
+      db=Object.assign(structuredClone(DEFAULT), r.data);
+      if(!Array.isArray(db.slots)||!db.slots.length) db.slots=structuredClone(DEFAULT.slots);
+      persist(); renderAll();
+      ghStatus("ok","синхронизировано");
+      if(manual) toast("Загружено из GitHub");
+    }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка загрузки: "+e.message); if(manual) toast("Ошибка загрузки"); }
+    finally{ ghBusy=false; }
+  }
+
+  async function ghPush(manual){
+    if(ghBusy) return;
+    const cfg=ghLoad();
+    if(!ghReady(cfg)){ if(manual) toast("Сначала настройте синхронизацию"); return; }
+    try{
+      ghBusy=true; ghStatus("sync","сохранение...");
+      // узнаём актуальный sha, чтобы не перезаписать чужое молча
+      let cur=null;
+      try{ cur=await ghFetch(); }catch(e){}
+      const body={
+        message: "dispatcher: обновление данных "+new Date().toISOString(),
+        content: b64enc(JSON.stringify(db,null,2)),
+        branch: cfg.branch
+      };
+      if(cur && cur.sha) body.sha=cur.sha;
+      const res=await fetch(ghApi(cfg), {method:"PUT", headers:Object.assign({"Content-Type":"application/json"}, ghHeaders(cfg)), body:JSON.stringify(body)});
+      if(!res.ok){ const t=await res.text(); throw new Error("GitHub "+res.status+" "+t.slice(0,120)); }
+      const j=await res.json(); ghSha=j.content && j.content.sha;
+      ghStatus("ok","сохранено");
+      if(manual) toast("Сохранено в GitHub");
+    }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка сохранения: "+e.message); if(manual) toast("Ошибка сохранения"); }
+    finally{ ghBusy=false; }
+  }
+
+  function ghToggleAuto(){
+    const on=document.getElementById("ghAuto").checked;
+    if(ghAutoTimer){ clearInterval(ghAutoTimer); ghAutoTimer=null; }
+    if(on){ ghAutoTimer=setInterval(()=>ghPull(false), 15000); toast("Автосинхронизация включена"); }
+    else { toast("Автосинхронизация выключена"); }
+  }
+
+  /* ---------- date helpers ---------- */
+  function iso(d){ const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0"); return `${y}-${m}-${day}`; }
+  function parseISO(s){ return new Date(s+"T00:00:00"); }
+  function mondayOf(dateStr){ const d=parseISO(dateStr); const off=(d.getDay()+6)%7; d.setDate(d.getDate()-off); return d; }
+  function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+  function ruDate(s){ if(!s) return ""; return parseISO(s).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"}); }
+  function ruShort(s){ return parseISO(s).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}); }
+  const DOW=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  function slotHours(name){ const s=db.slots.find(x=>x.name===name); return s?Number(s.hours)||0:0; }
+  // часы выезда: если задан интервал — считаем по нему, иначе берём длительность слота
+  function entryHours(e){
+    if(e && e.start && e.end){
+      const [h1,m1]=e.start.split(":").map(Number), [h2,m2]=e.end.split(":").map(Number);
+      let diff=(h2*60+m2)-(h1*60+m1); if(diff<0) diff+=1440;
+      return diff/60;
+    }
+    return slotHours(e?e.slot:"");
+  }
+  function isoWeekNum(d){
+    const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
+    const day=t.getUTCDay()||7; t.setUTCDate(t.getUTCDate()+4-day);
+    const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1));
+    return Math.ceil((((t-y0)/86400000)+1)/7);
+  }
+
+  /* days list for current mode/refDate */
+  function isWeekend(d){ const w=d.getDay(); return w===0||w===6; }
+  function periodDays(){
+    if(mode==="range"){
+      const a=pFrom?parseISO(pFrom):null, b=pTo?parseISO(pTo):null;
+      if(!a||!b||a>b) return [];
+      const out=[]; for(let d=new Date(a); d<=b; d=addDays(d,1)){ if(!isWeekend(d)) out.push(new Date(d)); }
+      return out;
+    }
+    if(mode==="week"){
+      const m=mondayOf(iso(refDate)); const out=[];
+      for(let i=0;i<5;i++) out.push(addDays(m,i));   // Пн-Пт, выходные не показываем
+      return out;
+    }else{
+      const y=refDate.getFullYear(), mo=refDate.getMonth();
+      const last=new Date(y,mo+1,0).getDate(); const out=[];
+      for(let i=1;i<=last;i++){ const d=new Date(y,mo,i); if(!isWeekend(d)) out.push(d); } // только будни
+      return out;
+    }
+  }
+
+  function fillSelect(el, arr, placeholder){
+    el.innerHTML="";
+    if(placeholder!==undefined){ const o=document.createElement("option"); o.value=""; o.textContent=placeholder; el.appendChild(o); }
+    arr.forEach(v=>{ const o=document.createElement("option"); o.value=v; o.textContent=v; el.appendChild(o); });
+  }
+
+  /* ---------- GRID ---------- */
+  function monthYearRu(d){ return d.toLocaleDateString("ru-RU",{month:"long",year:"numeric"}).replace(/\s*г\.?$/,""); }
+  function renderGrid(){
+    document.getElementById("refDate").value = iso(refDate);
+    document.getElementById("modeWeek").classList.toggle("active", mode==="week");
+    document.getElementById("modeMonth").classList.toggle("active", mode==="month");
+    document.getElementById("modeRange").classList.toggle("active", mode==="range");
+    document.getElementById("todayBtn").textContent =
+      mode==="week" ? "Текущая неделя" : mode==="month" ? "Текущий месяц" : "Сегодня";
+    // поле выбора месяца (всегда синхронизируем из refDate)
+    const refMonthEl = document.getElementById("refMonth");
+    const ym = refDate.getFullYear()+"-"+String(refDate.getMonth()+1).padStart(2,"0");
+    if(refMonthEl.value !== ym) refMonthEl.value = ym;
+    document.getElementById("refDateBox").style.display = "none";
+    document.getElementById("monthBox").style.display = mode==="month" ? "flex" : "none";
+    document.getElementById("fromBox").style.display = mode==="range" ? "flex" : "none";
+    document.getElementById("toBox").style.display = mode==="range" ? "flex" : "none";
+    document.getElementById("rangeLabel").style.display = mode==="week" ? "none" : "inline-block";
+    // подхватываем значения полей периода
+    if(document.getElementById("pFrom").value) pFrom = document.getElementById("pFrom").value;
+    if(document.getElementById("pTo").value) pTo = document.getElementById("pTo").value;
+    if(mode==="range"){
+      if(!pFrom) pFrom = iso(mondayOf(iso(refDate)));
+      if(!pTo) pTo = iso(addDays(mondayOf(iso(refDate)),4));
+      document.getElementById("pFrom").value = pFrom;
+      document.getElementById("pTo").value = pTo;
+    }
+
+    const days = periodDays();
+    const dayStrs = days.map(iso);
+
+    // инфо: месяц + интервал дат
+    const info = document.getElementById("weekInfo");
+    const dShort = d => d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
+    const interval = days.length ? dShort(days[0])+" — "+dShort(days[days.length-1]) : "";
+    if(mode==="week" && days.length){
+      info.textContent = monthYearRu(days[0]) + " · " + interval;
+    }else if(mode==="month" && days.length){
+      info.textContent = monthYearRu(days[0]);
+    }else if(mode==="range" && days.length){
+      info.textContent = interval;
+    }else{
+      info.textContent = "";
+    }
+
+    if(!days.length){
+      document.getElementById("rangeLabel").textContent = mode==="range" ? "Выберите даты: С … По" : "";
+    }else if(mode==="week"){
+      document.getElementById("rangeLabel").textContent = ruDate(dayStrs[0])+" — "+ruDate(dayStrs[dayStrs.length-1]);
+    }else if(mode==="month"){
+      document.getElementById("rangeLabel").textContent = days.length+" раб. дн.";
+    }else{
+      document.getElementById("rangeLabel").textContent = days.length+" раб. дн.";
+    }
+
+    const compact = (mode!=="week");   // месяц и период — компактный вид
+    let h='<thead><tr><th class="corner">Время</th>';
+    days.forEach(d=>{
+      const newWeek = (d.getDay()===1);   // понедельник — начало новой недели
+      const label = compact
+        ? d.getDate()+'<br><span style="font-weight:400;font-size:10px;">'+DOW[(d.getDay()+6)%7]+'</span>'
+        : DOW[(d.getDay()+6)%7]+'<br><span style="font-weight:400;font-size:11px;">'+d.getDate()+'</span>';
+      h+=`<th class="${newWeek&&compact?'newweek':''}">${label}</th>`;
+    });
+    h+='</tr></thead><tbody>';
+
+    db.slots.forEach(slot=>{
+      h+=`<tr><td class="timecol">${esc(slot.name)}</td>`;
+      days.forEach(d=>{
+        const ds = iso(d);
+        const newWeek = (d.getDay()===1);
+        const list = db.entries.filter(e=>e.date===ds && e.slot===slot.name);
+        let inner="";
+        list.forEach(e=>{
+          let cls="chip";
+          if(e.paid===false) cls+=" nopay";
+          else if(e.type==="Приедут сами") cls+=" self";
+          inner+=`<div class="${cls}" onclick="event.stopPropagation();App.editById('${e.id}')">
+            <div><span class="obj">${esc(e.object)}</span>${e.paid===false?'<span class="badge">НОПЛ</span>':''}</div>
+            ${e.driver?`<div class="who">${esc(e.driver)}</div>`:""}
+            ${(e.dez1||e.dez2)?`<div class="dz">${esc([e.dez1,e.dez2].filter(Boolean).join(", "))}</div>`:""}
+            ${e.type?`<div class="typ">${esc(e.type)}</div>`:""}
+            ${(e.start||e.end)?`<div class="tm">${esc(e.start||"?")}–${esc(e.end||"?")}</div>`:""}
+          </div>`;
+        });
+        if(!list.length) inner='<div class="celladd">+</div>';
+        h+=`<td class="daycell${newWeek&&compact?' newweek':''}" onclick="App.openEditor('${ds}','${escAttr(slot.name)}',null)">${inner}</td>`;
+      });
+      h+='</tr>';
+    });
+    h+='</tbody>';
+    const gt=document.getElementById("weekGrid");
+    gt.className = "grid"+(compact?" month":"");
+    gt.innerHTML=h;
+    document.querySelector(".gridwrap").style.maxHeight = compact ? "none" : "72vh";
+    renderPeriodStats(dayStrs);
+  }
+
+  function renderPeriodStats(dayStrs){
+    const set=new Set(dayStrs);
+    const list=db.entries.filter(e=>set.has(e.date));
+    const objSet=new Set(list.map(e=>e.object));
+    let h="";
+    h+=box(list.length,"выездов");
+    h+=box(list.reduce((s,e)=>s+entryHours(e),0).toFixed(1),"часов");
+    h+=box(list.filter(e=>e.paid===false).length,"не оплачено");
+    h+=box(objSet.size,"объектов задействовано");
+    document.getElementById("periodStats").innerHTML=h;
+  }
+  const box=(n,l)=>`<div class="box"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+
+  /* ---------- MODAL ---------- */
+  function openEditor(date, slot, id){
+    editId=null;
+    fillSelect(document.getElementById("mSlot"), db.slots.map(s=>s.name));
+    fillSelect(document.getElementById("mDriver"), db.drivers,"—");
+    fillSelect(document.getElementById("mType"), db.types,"—");
+    fillSelect(document.getElementById("mDez1"), db.dezs,"—");
+    fillSelect(document.getElementById("mDez2"), db.dezs,"—");
+
+    const existing = id ? db.entries.find(x=>x.id===id) : null;
+    document.getElementById("modalTitle").textContent = existing?"Выезд — редактирование":"Новый выезд";
+    document.getElementById("mDelete").style.visibility = existing?"visible":"hidden";
+
+    if(existing){
+      editId=existing.id;
+      document.getElementById("mDate").value=existing.date;
+      document.getElementById("mSlot").value=existing.slot;
+      document.getElementById("mObject").value=existing.object;
+      document.getElementById("mDriver").value=existing.driver||"";
+      document.getElementById("mType").value=existing.type||"";
+      document.getElementById("mDez1").value=existing.dez1||"";
+      document.getElementById("mDez2").value=existing.dez2||"";
+      document.getElementById("mPaid").value=existing.paid===true?"1":existing.paid===false?"0":"";
+      document.getElementById("mStart").value=existing.start||"";
+      document.getElementById("mEnd").value=existing.end||"";
+      document.getElementById("mNote").value=existing.note||"";
+    }else{
+      document.getElementById("mDate").value = date || iso(new Date());
+      document.getElementById("mSlot").value = slot || (db.slots[0]&&db.slots[0].name) || "";
+      document.getElementById("mObject").value = "";
+      document.getElementById("mDriver").value="";
+      document.getElementById("mType").value=db.types[0]||"";
+      document.getElementById("mDez1").value="";
+      document.getElementById("mDez2").value="";
+      document.getElementById("mPaid").value="";
+      document.getElementById("mStart").value="";
+      document.getElementById("mEnd").value="";
+      document.getElementById("mNote").value="";
+    }
+    document.getElementById("modal").classList.add("show");
+  }
+  function closeModal(){ document.getElementById("modal").classList.remove("show"); hideObjList(); }
+
+  /* ---------- object autocomplete (полнотекстовый поиск) ---------- */
+  let objActiveIdx=-1, objMatches=[];
+  function norm(s){ return String(s==null?"":s).toLowerCase().replace(/ё/g,"е").trim(); }
+  function objSearch(query){
+    const q=norm(query);
+    if(!q) return db.objects.slice();
+    const words=q.split(/\s+/).filter(Boolean);
+    return db.objects.filter(o=>{ const n=norm(o); return words.every(w=>n.includes(w)); });
+  }
+  function renderObjList(){
+    const input=document.getElementById("mObject");
+    const list=document.getElementById("objList");
+    const q=input.value;
+    objMatches=objSearch(q);
+    const exact=db.objects.some(o=>norm(o)===norm(q));
+    let h="";
+    const qn=norm(q);
+    objMatches.forEach((o,i)=>{
+      let label;
+      if(qn){ const idx=norm(o).indexOf(qn); label = idx>=0
+        ? esc(o.slice(0,idx))+'<span class="mark">'+esc(o.slice(idx,idx+q.length))+'</span>'+esc(o.slice(idx+q.length))
+        : esc(o); }
+      else label=esc(o);
+      h+=`<div class="opt ${i===objActiveIdx?'active':''}" data-val="${escAttr(o)}" onclick="App.pickObject('${escAttr(o)}')">${label}</div>`;
+    });
+    if(q.trim() && !exact){
+      h+=`<div class="opt newopt" onclick="App.pickObject('${escAttr(q.trim())}')">+ Добавить новый объект: «${esc(q.trim())}»</div>`;
+    }
+    if(!h) h=`<div class="empty">Ничего не найдено</div>`;
+    list.innerHTML=h;
+    list.classList.add("show");
+  }
+  function hideObjList(){ const l=document.getElementById("objList"); if(l) l.classList.remove("show"); objActiveIdx=-1; }
+  function pickObject(val){
+    document.getElementById("mObject").value=val;
+    hideObjList();
+    document.getElementById("mObject").focus();
+  }
+  function setupObjectCombo(){
+    const input=document.getElementById("mObject");
+    input.addEventListener("input",()=>{ objActiveIdx=-1; renderObjList(); });
+    input.addEventListener("focus",renderObjList);
+    input.addEventListener("keydown",ev=>{
+      const list=document.getElementById("objList");
+      const open=list.classList.contains("show");
+      if(ev.key==="ArrowDown"){ ev.preventDefault(); if(!open) renderObjList(); else { objActiveIdx=Math.min(objActiveIdx+1,objMatches.length-1); renderObjList(); } }
+      else if(ev.key==="ArrowUp"){ ev.preventDefault(); objActiveIdx=Math.max(objActiveIdx-1,0); renderObjList(); }
+      else if(ev.key==="Enter"){ if(open && objActiveIdx>=0 && objMatches[objActiveIdx]){ ev.preventDefault(); pickObject(objMatches[objActiveIdx]); } }
+      else if(ev.key==="Escape"){ hideObjList(); }
+    });
+    document.addEventListener("click",ev=>{ if(!ev.target.closest(".combo")) hideObjList(); });
+  }
+
+  function saveEntry(){
+    const date=document.getElementById("mDate").value;
+    const object=document.getElementById("mObject").value.trim();
+    const slot=document.getElementById("mSlot").value;
+    if(!date||!object||!slot){ toast("Заполните дату, время и объект"); return; }
+    if(object && !db.objects.some(o=>norm(o)===norm(object))){ db.objects.push(object); renderSettings(); }
+    const paidV=document.getElementById("mPaid").value;
+    const rec={
+      id: editId || ("e"+Date.now()+Math.random().toString(36).slice(2,6)),
+      date, slot, object,
+      driver:document.getElementById("mDriver").value,
+      type:document.getElementById("mType").value,
+      dez1:document.getElementById("mDez1").value,
+      dez2:document.getElementById("mDez2").value,
+      paid: paidV===""?null:paidV==="1",
+      start:document.getElementById("mStart").value,
+      end:document.getElementById("mEnd").value,
+      note:document.getElementById("mNote").value
+    };
+    if(editId){ db.entries=db.entries.map(x=>x.id===editId?rec:x); }
+    else { db.entries.push(rec); }
+    persist(); closeModal(); renderGrid(); renderJournal(); renderReports();
+    toast("Сохранено");
+  }
+  function deleteEntry(){
+    if(!editId) return;
+    if(!confirm("Удалить этот выезд?")) return;
+    db.entries=db.entries.filter(x=>x.id!==editId);
+    persist(); closeModal(); renderGrid(); renderJournal(); renderReports();
+    toast("Удалено");
+  }
+  function editById(id){ const e=db.entries.find(x=>x.id===id); if(e) openEditor(null,null,e.id); }
+
+  /* ---------- JOURNAL ---------- */
+  function renderJournal(){
+    const from=document.getElementById("jFrom").value, to=document.getElementById("jTo").value;
+    let list=[...db.entries].sort((a,b)=> a.date<b.date?-1:a.date>b.date?1: (slotOrder(a.slot)-slotOrder(b.slot)));
+    if(from) list=list.filter(e=>e.date>=from);
+    if(to) list=list.filter(e=>e.date<=to);
+    let h=`<thead><tr><th>№</th><th>Дата</th><th>Слот</th><th>Интервал</th><th>Объект</th><th>Тип</th>
+      <th>Водитель</th><th>Дез.1</th><th>Дез.2</th><th>Оплата</th><th>Часы</th><th></th></tr></thead><tbody>`;
+    list.forEach((e,i)=>{
+      h+=`<tr>
+        <td class="num">${i+1}</td><td>${ruDate(e.date)}</td><td class="num">${esc(e.slot||"")}</td>
+        <td class="num">${(e.start||e.end)?esc((e.start||"?")+"–"+(e.end||"?")):""}</td>
+        <td>${esc(e.object)}</td><td>${esc(e.type||"")}</td><td>${esc(e.driver||"")}</td>
+        <td>${esc(e.dez1||"")}</td><td>${esc(e.dez2||"")}</td>
+        <td class="num">${e.paid===true?"Оплачено":e.paid===false?"<span style='color:#c0392b;font-weight:700'>НЕ оплачено</span>":""}</td>
+        <td class="num">${entryHours(e)||""}</td>
+        <td class="num"><button class="small" onclick="App.editById('${e.id}')">✎</button></td>
+      </tr>`;
+    });
+    h+="</tbody>";
+    document.getElementById("journalTable").innerHTML=h;
+  }
+  function slotOrder(name){ const i=db.slots.findIndex(s=>s.name===name); return i<0?999:i; }
+  function clearJournalFilter(){ document.getElementById("jFrom").value=""; document.getElementById("jTo").value=""; renderJournal(); }
+
+  /* ---------- REPORTS ---------- */
+  function renderReports(){
+    let from=document.getElementById("rFrom").value, to=document.getElementById("rTo").value;
+    let list=db.entries;
+    if(from) list=list.filter(e=>e.date>=from);
+    if(to) list=list.filter(e=>e.date<=to);
+
+    document.getElementById("reportStats").innerHTML =
+      box(list.length,"выездов") +
+      box(list.reduce((s,e)=>s+entryHours(e),0).toFixed(1),"часов") +
+      box(list.filter(e=>e.paid===false).length,"не оплачено") +
+      box(list.filter(e=>e.paid===true).length,"оплачено");
+
+    document.getElementById("repDrivers").innerHTML =
+      tbl(["Водитель","Выездов","Часов"], aggregate(list,"driver").map(r=>[r.name,r.cnt,r.hrs.toFixed(1)]));
+    document.getElementById("repDezs").innerHTML =
+      tbl(["Дезинфектор","Выездов","Часов"], aggregate(list,"dez").map(r=>[r.name,r.cnt,r.hrs.toFixed(1)]));
+
+    // slots
+    const bySlot={};
+    list.forEach(e=>{ const k=e.slot||"—"; bySlot[k]=bySlot[k]||{cnt:0,hrs:0}; bySlot[k].cnt++; bySlot[k].hrs+=entryHours(e); });
+    const slotRows=db.slots.map(s=>[s.name, bySlot[s.name]?bySlot[s.name].cnt:0, (bySlot[s.name]?bySlot[s.name].hrs:0).toFixed(1)]);
+    document.getElementById("repSlots").innerHTML = tbl(["Слот","Выездов","Часов"], slotRows);
+
+    // days
+    const byDay={};
+    list.forEach(e=>{ byDay[e.date]=byDay[e.date]||{cnt:0,hrs:0,nop:0}; byDay[e.date].cnt++; byDay[e.date].hrs+=entryHours(e); if(e.paid===false)byDay[e.date].nop++; });
+    const dayRows=Object.keys(byDay).sort().map(d=>[ruDate(d)+" ("+DOW[(parseISO(d).getDay()+6)%7]+")",byDay[d].cnt,byDay[d].hrs.toFixed(1),byDay[d].nop]);
+    document.getElementById("repDays").innerHTML = tbl(["Дата","Выездов","Часов","Не оплачено"],dayRows);
+
+    // objects
+    const byObj={};
+    list.forEach(e=>{ byObj[e.object]=byObj[e.object]||{cnt:0,hrs:0}; byObj[e.object].cnt++; byObj[e.object].hrs+=entryHours(e); });
+    const objRows=Object.keys(byObj).sort((a,b)=>byObj[b].cnt-byObj[a].cnt).map(o=>[o,byObj[o].cnt,byObj[o].hrs.toFixed(1)]);
+    document.getElementById("repObjects").innerHTML = tbl(["Объект","Выездов","Часов"],objRows);
+  }
+  function aggregate(list, mode){
+    const map={};
+    list.forEach(e=>{
+      if(mode==="driver"){ if(e.driver){ map[e.driver]=map[e.driver]||{cnt:0,hrs:0}; map[e.driver].cnt++; map[e.driver].hrs+=entryHours(e);} }
+      else { [e.dez1,e.dez2].forEach(d=>{ if(d){ map[d]=map[d]||{cnt:0,hrs:0}; map[d].cnt++; map[d].hrs+=entryHours(e);} }); }
+    });
+    let rows=Object.keys(map).map(n=>({name:n,cnt:map[n].cnt,hrs:map[n].hrs}));
+    const ref = mode==="driver"?db.drivers:db.dezs;
+    ref.forEach(n=>{ if(!map[n]) rows.push({name:n,cnt:0,hrs:0}); });
+    rows.sort((a,b)=>b.cnt-a.cnt);
+    return rows;
+  }
+  function tbl(head,rows){
+    let h="<thead><tr>"+head.map((x,i)=>`<th class="${i?'num':''}">${x}</th>`).join("")+"</tr></thead><tbody>";
+    if(!rows.length) rows=[["—","",""]];
+    rows.forEach(r=>{ h+="<tr>"+r.map((c,i)=>`<td class="${i?'num':''}">${esc(c)}</td>`).join("")+"</tr>"; });
+    h+="</tbody>"; return h;
+  }
+  function thisMonth(){
+    const d=new Date(); const f=new Date(d.getFullYear(),d.getMonth(),1); const t=new Date(d.getFullYear(),d.getMonth()+1,0);
+    document.getElementById("rFrom").value=iso(f); document.getElementById("rTo").value=iso(t); renderReports();
+  }
+  function allTime(){ document.getElementById("rFrom").value=""; document.getElementById("rTo").value=""; renderReports(); }
+
+  /* ---------- SETTINGS ---------- */
+  const LISTDEFS=[
+    {key:"drivers",title:"Водители"},{key:"dezs",title:"Дезинфекторы"},
+    {key:"objects",title:"Объекты"},{key:"types",title:"Типы работ"}
+  ];
+  function renderSettings(){
+    const c=document.getElementById("listMgr"); c.innerHTML="";
+    LISTDEFS.forEach(def=>{
+      const col=document.createElement("div"); col.className="mcol";
+      let h=`<h3>${def.title} <span class="muted">(${db[def.key].length})</span></h3><ul>`;
+      db[def.key].forEach((v,i)=>{ h+=`<li><span>${esc(v)}</span><button onclick="App.delItem('${def.key}',${i})">✕</button></li>`; });
+      h+="</ul>";
+      col.innerHTML=h;
+      const add=document.createElement("div"); add.className="addrow";
+      add.innerHTML=`<input type="text" placeholder="Добавить..."><button class="primary small">+</button>`;
+      add.querySelector("button").onclick=()=>addItem(def.key, add.querySelector("input").value);
+      add.querySelector("input").addEventListener("keydown",ev=>{ if(ev.key==="Enter") addItem(def.key, ev.target.value); });
+      col.appendChild(add);
+      c.appendChild(col);
+    });
+    renderSlots();
+  }
+  function renderSlots(){
+    const c=document.getElementById("slotMgr"); c.innerHTML="";
+    const col=document.createElement("div"); col.className="mcol";
+    let h=`<h3>Слоты <span class="muted">(${db.slots.length})</span></h3><ul>`;
+    db.slots.forEach((s,i)=>{ h+=`<li><span>${esc(s.name)} — <b>${s.hours} ч</b></span><button onclick="App.delSlot(${i})">✕</button></li>`; });
+    h+="</ul>";
+    col.innerHTML=h;
+    const add=document.createElement("div"); add.className="addrow";
+    add.innerHTML=`<input type="text" placeholder="Название (напр. 17:00)" style="flex:2">
+                   <input type="number" placeholder="часы" value="1" min="0" step="0.5" style="flex:1">
+                   <button class="primary small">+</button>`;
+    const [inpName,inpHours,btn]=add.querySelectorAll("input,button");
+    btn.onclick=()=>addSlot(inpName.value, inpHours.value);
+    add.querySelectorAll("input").forEach(inp=>inp.addEventListener("keydown",ev=>{ if(ev.key==="Enter") addSlot(inpName.value, inpHours.value); }));
+    col.appendChild(add);
+    c.appendChild(col);
+  }
+  function addItem(key,val){
+    val=(val||"").trim(); if(!val) return;
+    if(db[key].includes(val)){ toast("Уже есть"); return; }
+    db[key].push(val); persist(); renderSettings(); renderGrid();
+    toast("Добавлено");
+  }
+  function delItem(key,idx){
+    if(!confirm("Удалить «"+db[key][idx]+"»?")) return;
+    db[key].splice(idx,1); persist(); renderSettings(); renderGrid(); renderReports();
+  }
+  function addSlot(name,hours){
+    name=(name||"").trim(); if(!name){ toast("Введите название"); return; }
+    if(db.slots.some(s=>s.name===name)){ toast("Уже есть"); return; }
+    db.slots.push({name, hours:Number(hours)||0}); persist(); renderSettings(); renderGrid(); renderReports();
+    toast("Слот добавлен");
+  }
+  function delSlot(idx){
+    if(!confirm("Удалить слот «"+db.slots[idx].name+"»? Выезды в этом слоте останутся, но не будут показаны в сетке.")) return;
+    db.slots.splice(idx,1); persist(); renderSettings(); renderGrid(); renderReports();
+  }
+
+  /* ---------- IO ---------- */
+  function exportJSON(){
+    const data=JSON.stringify(db,null,2);
+    download("dispatcher-backup-"+iso(new Date())+".json", data, "application/json");
+    toast("Экспортировано");
+  }
+  function importJSON(){
+    const inp=document.getElementById("fileInput");
+    inp.value=""; inp.click();
+    inp.onchange=()=>{
+      const f=inp.files[0]; if(!f) return;
+      const r=new FileReader();
+      r.onload=()=>{ try{
+        const d=JSON.parse(r.result);
+        db=Object.assign(structuredClone(DEFAULT),d);
+        if(!Array.isArray(db.slots)||!db.slots.length) db.slots=structuredClone(DEFAULT.slots);
+        persist(); renderAll(); toast("Импорт выполнен");
+      }catch(e){ alert("Некорректный файл"); } };
+      r.readAsText(f);
+    };
+  }
+  function exportCSV(){
+    const head=["Дата","Слот","Начало","Окончание","Объект","Тип","Водитель","Дез.1","Дез.2","Оплата","Часы","Примечание"];
+    const rows=[...db.entries].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:slotOrder(a.slot)-slotOrder(b.slot)).map(e=>[
+      e.date,e.slot,e.start||"",e.end||"",e.object,e.type,e.driver,e.dez1,e.dez2,
+      e.paid===true?"Оплачено":e.paid===false?"НЕ оплачено":"",entryHours(e)||"",e.note
+    ]);
+    const csv=[head,...rows].map(r=>r.map(c=>`"${String(c==null?"":c).replace(/"/g,'""')}"`).join(";")).join("\r\n");
+    download("dispatcher-"+iso(new Date())+".csv","\ufeff"+csv,"text/csv");
+    toast("CSV выгружен");
+  }
+  function download(name,content,type){
+    const blob=new Blob([content],{type});
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function clearAll(){
+    if(!confirm("Удалить ВСЕ данные и вернуть справочники по умолчанию?")) return;
+    db=structuredClone(DEFAULT); persist(); renderAll(); toast("Сброшено");
+  }
+
+  /* ---------- util ---------- */
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+  function escAttr(s){ return String(s==null?"":s).replace(/'/g,"\\'").replace(/"/g,"&quot;"); }
+  let toastT;
+  function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show");
+    clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),1800); }
+
+  /* ---------- nav ---------- */
+  function shift(n){
+    if(mode==="week"){ refDate=addDays(refDate,n*7); }
+    else if(mode==="month"){ refDate=new Date(refDate.getFullYear(),refDate.getMonth()+n,1); }
+    else if(mode==="range" && pFrom && pTo){
+      const len = Math.round((parseISO(pTo)-parseISO(pFrom))/86400000)+1;
+      pFrom = iso(addDays(parseISO(pFrom), n*len));
+      pTo   = iso(addDays(parseISO(pTo),   n*len));
+    }
+    renderGrid();
+  }
+  function goToday(){
+    refDate=new Date();
+    document.getElementById("refMonth").value = iso(refDate).slice(0,7);
+    if(mode==="range"){ pFrom=iso(new Date()); pTo=iso(new Date()); }
+    renderGrid();
+  }
+  function setMode(m){
+    if(m==="range" && !pFrom){ pFrom=iso(mondayOf(iso(refDate))); pTo=iso(addDays(mondayOf(iso(refDate)),4)); }
+    mode=m; renderGrid();
+  }
+  function onMonthChange(){
+    const v=document.getElementById("refMonth").value;
+    if(!v) return;
+    const [yy,mm]=v.split("-").map(Number);
+    refDate=new Date(yy,mm-1,1);
+    renderGrid();
+  }
+
+  /* ---------- tabs ---------- */
+  function initTabs(){
+    document.querySelectorAll("#tabs button").forEach(b=>{
+      b.onclick=()=>{
+        document.querySelectorAll("#tabs button").forEach(x=>x.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(x=>x.classList.remove("active"));
+        b.classList.add("active");
+        document.getElementById("panel-"+b.dataset.tab).classList.add("active");
+      };
+    });
+  }
+
+  function renderAll(){ renderGrid(); renderJournal(); renderReports(); renderSettings(); }
+
+  function init(){
+    initTabs();
+    setupObjectCombo();
+    renderAll();
+    thisMonth();
+    ghInitForm();
+    document.getElementById("modal").addEventListener("click",e=>{ if(e.target.id==="modal") closeModal(); });
+    document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeModal(); });
+    // при старте, если настроено — подтянуть свежие данные
+    const cfg=ghLoad();
+    if(ghReady(cfg)) ghPull(false);
+  }
+
+  document.addEventListener("DOMContentLoaded",init);
+
+  return { openEditor, closeModal, pickObject, saveEntry, deleteEntry, editById, clearJournalFilter,
+           renderGrid, renderJournal, renderReports, renderSettings,
+           shift, goToday, setMode, onMonthChange, addItem, delItem, addSlot, delSlot,
+           exportJSON, importJSON, exportCSV, clearAll, thisMonth, allTime,
+           ghSaveConfig, ghTest, ghPull, ghPush, ghToggleAuto };
+})();
+</script>
+</body>
+</html>
