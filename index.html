@@ -462,6 +462,7 @@ const DEFAULT = {
     {name:"Ночь", hours:8}
   ],
   holidays: [],       // нерабочие дни по производственному календарю (YYYY-MM-DD), будни
+  tombstones: {},     // удалённые выезды: { id: времяУдаления } — чтобы удаление не «возвращалось»
   entries: []
 };
 
@@ -487,8 +488,70 @@ const App = (() => {
     merged.objects = migrateObjects(merged.objects);
     if(!Array.isArray(merged.entries)) merged.entries = [];
     if(!Array.isArray(merged.holidays)) merged.holidays = [];
+    if(!merged.tombstones || typeof merged.tombstones!=="object") merged.tombstones = {};
     merged.schemaVersion = SCHEMA_VERSION;
     return merged;
+  }
+
+  // объединяет локальные данные (local) и данные с сервера (remote)
+  // по каждому выезду/клиенту берётся более свежая версия (updated / updatedAt)
+  function mergeData(local, remote){
+    const l = normalize(local), r = normalize(remote);
+    const out = structuredClone(l);
+    out.schemaVersion = SCHEMA_VERSION;
+
+    // --- tombstones: объединяем, оставляя самое позднее удаление ---
+    out.tombstones = Object.assign({}, r.tombstones||{}, l.tombstones||{});
+    Object.keys(out.tombstones).forEach(k=>{
+      if(r.tombstones && l.tombstones && r.tombstones[k] && l.tombstones[k])
+        out.tombstones[k] = Math.max(r.tombstones[k], l.tombstones[k]);
+    });
+
+    // --- выезды: по id, побеждает более свежий updated; удалённые по tombstone убираем ---
+    const byId = {};
+    (r.entries||[]).forEach(e=>{ byId[e.id]=e; });
+    (l.entries||[]).forEach(e=>{
+      const ex = byId[e.id];
+      if(!ex){ byId[e.id]=e; return; }
+      const lu = Number(e.updated)||0, ru = Number(ex.updated)||0;
+      if(lu >= ru) byId[e.id]=e;   // при равенстве берём локальную (свои правки важнее)
+    });
+    out.entries = Object.keys(byId)
+      .map(id=>byId[id])
+      .filter(e=>{
+        const t = out.tombstones[e.id];
+        if(!t) return true;
+        return (Number(e.updated)||0) > t;
+      });
+
+    // --- клиенты: по id, побеждает более свежий updatedAt ---
+    const objById = {};
+    (r.objects||[]).forEach(o=>{ objById[o.id]=o; });
+    (l.objects||[]).forEach(o=>{
+      const ex = objById[o.id];
+      if(!ex){ objById[o.id]=o; return; }
+      const lu = Number(o.updatedAt)||0, ru = Number(ex.updatedAt)||0;
+      if(lu >= ru) objById[o.id]=o;
+    });
+    out.objects = Object.values(objById);
+
+    // --- простые списки справочников: объединяем без дублей ---
+    const uniq = (a,b)=>{ const s=new Set([...(a||[]),...(b||[])]); return [...s]; };
+    out.drivers = uniq(l.drivers, r.drivers);
+    out.dezs    = uniq(l.dezs, r.dezs);
+    out.types   = uniq(l.types, r.types);
+    out.holidays= uniq(l.holidays, r.holidays).sort();
+    // слоты: по name, побеждает более свежий updatedAt
+    const slotByName={};
+    (r.slots||[]).forEach(s=>{ slotByName[s.name]=s; });
+    (l.slots||[]).forEach(s=>{
+      const ex=slotByName[s.name];
+      if(!ex){ slotByName[s.name]=s; return; }
+      if((Number(s.updatedAt)||0) >= (Number(ex.updatedAt)||0)) slotByName[s.name]=s;
+    });
+    out.slots = Object.values(slotByName);
+
+    return out;
   }
   function load(){
     try{
@@ -511,13 +574,18 @@ const App = (() => {
   let ghDirty = false;         // есть несохранённые локальные правки
   let ghApplyingRemote = false;// сейчас применяем чужие данные (не пушить)
   let ghAutoOn = false;        // включена ли автосинхронизация
+  let ghPushQueued = false;    // нужен ещё один push после текущего
 
+  function ghSchedulePush(delay){
+    if(!ghAutoOn) return;
+    if(ghPushTimer) clearTimeout(ghPushTimer);
+    ghPushTimer = setTimeout(()=>ghPush(false), delay||1200);
+  }
   function ghMarkDirty(){
     if(!ghAutoOn) return;
     ghDirty = true;
     ghStatus("sync","изменения...");
-    if(ghPushTimer) clearTimeout(ghPushTimer);
-    ghPushTimer = setTimeout(()=>ghPush(false), 1500);
+    ghSchedulePush(1500);
   }
 
   function ghLoad(){
@@ -618,12 +686,8 @@ const App = (() => {
         if(manual) alert("Файл данных новее вашей версии приложения.\nОбновите приложение (перезалейте index.html).");
         return;
       }
-      // если есть локальные несохранённые правки — не затираем их чужими данными
-      if(ghAutoOn && ghDirty && !manual){
-        ghStatus("sync","есть локальные правки...");
-        return;
-      }
-      const incoming = normalize(r.data);
+      // СЛИЯНИЕ вместо перезаписи: чужие правки добавляются, свои не теряются
+      const incoming = mergeData(db, r.data);
       if(JSON.stringify(incoming) === JSON.stringify(db)){ ghStatus("ok","синхронизировано"); return; }
       ghApplyingRemote = true;
       db = incoming;
@@ -639,10 +703,10 @@ const App = (() => {
     finally{ ghBusy=false; }
   }
 
-  async function ghPutOnce(cfg, sha){
+  async function ghPutOnce(cfg, sha, snapshot){
     const body={
       message: "dispatcher: обновление данных "+new Date().toISOString(),
-      content: b64enc(JSON.stringify(db,null,2)),
+      content: b64enc(JSON.stringify(JSON.parse(snapshot||JSON.stringify(db)), null, 2)),
       branch: cfg.branch
     };
     if(sha) body.sha=sha;
@@ -650,26 +714,51 @@ const App = (() => {
   }
 
   async function ghPush(manual){
-    if(ghBusy) return;
+    if(ghBusy){ ghPushQueued = true; return; }
     const cfg=ghLoad();
     if(!ghReady(cfg)){ if(manual) toast("Сначала настройте синхронизацию"); return; }
     try{
       ghBusy=true; ghStatus("sync","сохранение...");
-      // узнаём актуальный sha, чтобы не перезаписать чужое молча
       let cur=null;
       try{ cur=await ghFetch(); }catch(e){}
-      let res=await ghPutOnce(cfg, cur && cur.sha);
-      if(res.status===409){ // конфликт — обновляем sha и пробуем ещё раз
+      // СЛИЯНИЕ: объединяем серверные данные с локальными, чтобы не затереть чужие правки
+      if(cur && cur.data){
+        const merged = mergeData(db, cur.data);
+        ghApplyingRemote = true; db = merged; persist(); ghApplyingRemote = false;
+      }
+      const snapshot = JSON.stringify(db);
+      let res=await ghPutOnce(cfg, cur && cur.sha, snapshot);
+      // при конфликте (409) обновляем sha и повторяем несколько раз
+      let attempt=0;
+      while(res.status===409 && attempt<4){
+        attempt++;
+        await new Promise(r=>setTimeout(r, 600*attempt));
         try{ cur=await ghFetch(); }catch(e){}
-        res=await ghPutOnce(cfg, cur && cur.sha);
+        if(cur && cur.data){
+          const merged = mergeData(db, cur.data);
+          ghApplyingRemote = true; db = merged; persist(); ghApplyingRemote = false;
+        }
+        res=await ghPutOnce(cfg, cur && cur.sha, JSON.stringify(db));
       }
       if(!res.ok){ const t=await res.text(); throw new Error(ghErrorText(res.status, t)); }
       const j=await res.json(); ghSha=j.content && j.content.sha;
-      ghDirty=false;
-      ghStatus("ok","сохранено");
-      if(manual) toast("Сохранено в GitHub");
+      if(JSON.stringify(db) === snapshot){
+        ghDirty=false;
+        ghStatus("ok","сохранено");
+        if(manual) toast("Сохранено в GitHub");
+      }else{
+        ghDirty=true;
+        ghSchedulePush(800);
+        ghStatus("sync","есть новые правки...");
+        if(manual) toast("Сохранено, отправляю свежие правки");
+      }
+      renderAll();
     }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка сохранения: "+e.message); if(manual) toast("Ошибка сохранения"); }
-    finally{ ghBusy=false; }
+    finally{
+      ghBusy=false;
+      if(ghPushQueued && ghDirty){ ghPushQueued=false; ghSchedulePush(400); }
+      else { ghPushQueued=false; }
+    }
   }
 
   function ghToggleAuto(){
@@ -1022,7 +1111,8 @@ const App = (() => {
       paid: paidV===""?null:paidV==="1",
       start:document.getElementById("mStart").value,
       end:document.getElementById("mEnd").value,
-      note:document.getElementById("mNote").value
+      note:document.getElementById("mNote").value,
+      updated: Date.now()   // метка изменения для слияния
     };
     if(editId){ db.entries=db.entries.map(x=>x.id===editId?rec:x); }
     else { db.entries.push(rec); }
@@ -1032,6 +1122,9 @@ const App = (() => {
   function deleteEntry(){
     if(!editId) return;
     if(!confirm("Удалить этот выезд?")) return;
+    // «надгробие» — чтобы удаление не вернулось при слиянии с чужими данными
+    db.tombstones = db.tombstones || {};
+    db.tombstones[editId] = Date.now();
     db.entries=db.entries.filter(x=>x.id!==editId);
     persist(); closeModal(); renderGrid(); renderJournal(); renderReports();
     toast("Удалено");
@@ -1325,7 +1418,8 @@ const App = (() => {
       reg:document.getElementById("clientReg").value,
       regDay:document.getElementById("clientRegDay").value,
       remind:document.getElementById("clientRemind").value,
-      lastDone: (id ? ((db.objects.find(o=>o.id===id)||{}).lastDone||"") : "")
+      lastDone: (id ? ((db.objects.find(o=>o.id===id)||{}).lastDone||"") : ""),
+      updatedAt: Date.now()
     };
     if(id){ db.objects=db.objects.map(o=>o.id===id?rec:o); }
     else { db.objects.push(rec); }
