@@ -84,6 +84,8 @@
   .chip.nopay{border-left-color:var(--red);background:#ffecec;}
   .chip.self{border-left-color:var(--amber);}
   .chip .obj{font-weight:700;color:var(--blue);}
+  .chip .obj-link{cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;}
+  .chip .obj-link:hover{color:var(--green);}
   .chip .who{color:var(--text);}
   .chip .dz{color:var(--green);}
   .chip .typ{color:var(--amber);}
@@ -108,6 +110,21 @@
   .stat .box .n{font-size:22px;font-weight:700;color:var(--blue);}
   .stat .box .l{font-size:12px;color:var(--muted);}
   .list-mgr{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;}
+  .reminders{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;}
+  .rem-item{border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:9px;padding:8px 10px;background:#fffaf3;}
+  .rem-item.overdue{border-left-color:var(--red);background:#fff2f2;}
+  .rem-name{font-weight:700;color:var(--blue);font-size:13.5px;}
+  .rem-meta{font-size:12px;color:var(--muted);margin:3px 0 6px;}
+  .rem-actions{display:flex;gap:6px;}
+  .clients-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;}
+  .cc-reg{font-size:11px;color:var(--amber);font-weight:600;margin-top:4px;}
+  .cc-reg.overdue{color:var(--red);}
+  .client-card{border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:10px;padding:10px 12px;
+    background:#fbfcfe;cursor:pointer;transition:.12s;}
+  .client-card:hover{background:#eaf2fd;border-left-color:var(--green);box-shadow:0 2px 8px rgba(20,40,80,.08);}
+  .cc-name{font-weight:700;color:var(--blue);margin-bottom:6px;font-size:14px;}
+  .cc-row{font-size:12.5px;color:var(--text);margin:2px 0;display:flex;gap:6px;align-items:baseline;}
+  .cc-ico{opacity:.7;}
   .list-mgr .mcol h3{margin-bottom:6px;}
   .list-mgr ul{list-style:none;margin:0 0 8px;padding:0;max-height:260px;overflow:auto;}
   .list-mgr li{display:flex;justify-content:space-between;align-items:center;background:#f7f9fc;border:1px solid var(--line);
@@ -186,6 +203,13 @@
         <span class="muted">Клик по пустой ячейке — добавить выезд. Клик по карточке — изменить.</span>
       </div>
     </div>
+    <div class="card" id="reminderCard" style="display:none;">
+      <div class="row between" style="margin-bottom:8px;">
+        <h3 style="margin:0;">⏰ Пора запланировать выезды</h3>
+        <span class="muted">Клиенты с регламентом: срок наступил или близко</span>
+      </div>
+      <div id="reminderList" class="reminders"></div>
+    </div>
     <div class="gridwrap"><table class="grid" id="weekGrid"></table></div>
     <div class="card" style="margin-top:16px;">
       <h3>Итоги периода</h3>
@@ -254,6 +278,12 @@
   <!-- SETTINGS -->
   <section class="panel" id="panel-settings">
     <div class="card">
+      <h2>База клиентов</h2>
+      <p class="muted">Каждый объект — это клиент. Нажмите на карточку, чтобы заполнить ФИО контактного лица, телефон, адрес.</p>
+
+      <div id="clientsMgr"></div>
+    </div>
+    <div class="card">
       <h2>Справочники</h2>
       <p class="muted">Эти значения появляются в выпадающих списках при заполнении выезда.</p>
       <div class="list-mgr" id="listMgr"></div>
@@ -261,11 +291,6 @@
     <div class="card">
       <h3>Слоты времени <span class="muted">(длительность в часах — для подсчёта часов в отчётах)</span></h3>
       <div class="list-mgr" id="slotMgr"></div>
-    </div>
-    <div class="card">
-      <h3>Опасная зона</h3>
-      <button class="danger small" onclick="App.clearAll()">Удалить все данные</button>
-      <span class="muted">— сброс к значениям по умолчанию, выезды удаляются.</span>
     </div>
   </section>
 
@@ -348,6 +373,45 @@
   </div>
 </div>
 
+<!-- CLIENT CARD MODAL -->
+<div class="modal" id="clientModal">
+  <div class="box">
+    <h3 id="clientTitle">Карточка клиента</h3>
+    <input type="hidden" id="clientId">
+    <div class="fields">
+      <label class="fld full">Название клиента / объекта<input type="text" id="clientName" placeholder="Напр. Склад №1"></label>
+      <label class="fld">ФИО контактного лица<input type="text" id="clientContact" placeholder="Иванов Иван Иванович"></label>
+      <label class="fld">Телефон<input type="text" id="clientPhone" placeholder="+7 (___) ___-__-__"></label>
+      <label class="fld full">Почта<input type="email" id="clientEmail" placeholder="client@example.com"></label>
+      <label class="fld full">Адрес<input type="text" id="clientAddress" placeholder="Город, улица, дом"></label>
+      <label class="fld full">Примечание<input type="text" id="clientNote"></label>
+      <label class="fld">Регламент выездов
+        <select id="clientReg" onchange="App.onClientRegChange()">
+          <option value="">Без регламента</option>
+          <option value="monthly">Ежемесячно</option>
+          <option value="quarterly">Раз в квартал</option>
+        </select>
+      </label>
+      <label class="fld">Число месяца
+        <input type="number" id="clientRegDay" min="1" max="31" placeholder="напр. 5">
+      </label>
+      <label class="fld">Напоминать за (дней)
+        <input type="number" id="clientRemind" min="0" max="60" value="3">
+      </label>
+      <label class="fld" id="regNextBox">Следующий выезд
+        <input type="text" id="clientNextDue" readonly placeholder="рассчитывается">
+      </label>
+    </div>
+    <div class="actions">
+      <button class="danger" id="clientDelete" onclick="App.deleteClient()">Удалить</button>
+      <div class="row">
+        <button onclick="App.closeClient()">Отмена</button>
+        <button class="primary" onclick="App.saveClient()">Сохранить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <input type="file" id="fileInput" accept=".json" style="display:none;">
 
@@ -355,12 +419,23 @@
 "use strict";
 const LSKEY = "dispatcher_crm_v2";
 
+const SCHEMA_VERSION = 2;   // текущая версия структуры данных
+
 const DEFAULT = {
+  schemaVersion: SCHEMA_VERSION,
   drivers: ["Водитель 1","Водитель 2"],
   dezs: ["Дезинфектор 1","Дезинфектор 2"],
   types: ["Туман","Ловушки","Приедут сами"],
-  objects: ["Склад №1","Магазин Пятёрочка","Школа №5","Детский сад Ромашка",
-            "Кафе Уют","БЦ Вавилон","Аптека №7","Мясокомбинат"],
+  objects: [
+    {id:"c1", name:"Склад №1", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c2", name:"Магазин Пятёрочка", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c3", name:"Школа №5", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c4", name:"Детский сад Ромашка", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c5", name:"Кафе Уют", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c6", name:"БЦ Вавилон", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c7", name:"Аптека №7", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""},
+    {id:"c8", name:"Мясокомбинат", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""}
+  ],
   slots: [
     {name:"9:00", hours:1},{name:"10:00", hours:1},{name:"11:00", hours:1},{name:"12:00", hours:1},
     {name:"13:00", hours:1},{name:"14:00", hours:1},{name:"15:00", hours:1},{name:"16:00", hours:1},
@@ -377,14 +452,27 @@ const App = (() => {
   let pFrom = null, pTo = null;   // границы для режима "Период"
 
   /* ---------- storage ---------- */
+  function migrateObjects(arr){
+    if(!Array.isArray(arr)) return structuredClone(DEFAULT.objects);
+    return arr.map((o,i)=>{
+      if(typeof o === "string") return {id:"c"+(i+1)+"_"+Math.random().toString(36).slice(2,5), name:o, contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""};
+      return Object.assign({id:"c"+i, name:"", contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""}, o);
+    });
+  }
+  // приводит любые данные к текущему формату
+  function normalize(data){
+    const merged = Object.assign(structuredClone(DEFAULT), data || {});
+    if(!Array.isArray(merged.slots)||!merged.slots.length) merged.slots = structuredClone(DEFAULT.slots);
+    merged.objects = migrateObjects(merged.objects);
+    if(!Array.isArray(merged.entries)) merged.entries = [];
+    merged.schemaVersion = SCHEMA_VERSION;
+    return merged;
+  }
   function load(){
     try{
       const raw = localStorage.getItem(LSKEY);
       if(!raw) return structuredClone(DEFAULT);
-      const d = JSON.parse(raw);
-      const merged = Object.assign(structuredClone(DEFAULT), d);
-      if(!Array.isArray(merged.slots)||!merged.slots.length) merged.slots = structuredClone(DEFAULT.slots);
-      return merged;
+      return normalize(JSON.parse(raw));
     }catch(e){ return structuredClone(DEFAULT); }
   }
   function persist(){
@@ -432,8 +520,10 @@ const App = (() => {
   function ghStatus(state, text){
     const el=document.getElementById("ghStat");
     if(!el) return;
+    const t = text||"офлайн";
+    const prefix = (ghAutoOn && state!=="err") ? "авто · " : "";
     el.className = "ghstat "+(state||"");
-    el.textContent = "● "+(text||"офлайн");
+    el.textContent = "● "+prefix+t;
   }
   function ghMsg(t){ const m=document.getElementById("ghMsg"); if(m) m.textContent=t; }
 
@@ -497,21 +587,32 @@ const App = (() => {
       const r=await ghFetch();
       if(!r){ if(manual) toast("Сначала настройте синхронизацию"); ghStatus("","офлайн"); return; }
       if(r.missing){ if(manual) toast("На GitHub ещё нет файла данных"); ghStatus("ok","настроено"); return; }
+      // проверка версии: файл новее приложения — не загружаем (риск потери данных)
+      const remoteVer = Number(r.data && r.data.schemaVersion) || 1;
+      if(remoteVer > SCHEMA_VERSION){
+        ghStatus("err","нужно обновить приложение");
+        ghMsg("⚠ Файл на GitHub создан более новой версией приложения (v"+remoteVer+", у вас v"+SCHEMA_VERSION+"). "+
+              "Обновите приложение (перезалейте index.html), чтобы не потерять данные.");
+        if(manual) alert("Файл данных новее вашей версии приложения.\nОбновите приложение (перезалейте index.html).");
+        return;
+      }
       // если есть локальные несохранённые правки — не затираем их чужими данными
       if(ghAutoOn && ghDirty && !manual){
         ghStatus("sync","есть локальные правки...");
         return;
       }
-      const incoming = JSON.stringify(r.data);
-      if(incoming === JSON.stringify(db)){ ghStatus("ok","синхронизировано"); return; }
+      const incoming = normalize(r.data);
+      if(JSON.stringify(incoming) === JSON.stringify(db)){ ghStatus("ok","синхронизировано"); return; }
       ghApplyingRemote = true;
-      db=Object.assign(structuredClone(DEFAULT), r.data);
-      if(!Array.isArray(db.slots)||!db.slots.length) db.slots=structuredClone(DEFAULT.slots);
+      db = incoming;
       persist(); renderAll();
       ghApplyingRemote = false;
       ghDirty = false;
       ghStatus("ok","синхронизировано");
-      if(manual) toast("Загружено из GitHub");
+      if(manual){
+        if(remoteVer < SCHEMA_VERSION) toast("Данные обновлены до нового формата");
+        else toast("Загружено из GitHub");
+      }
     }catch(e){ ghStatus("err","ошибка"); ghMsg("Ошибка загрузки: "+e.message); if(manual) toast("Ошибка загрузки"); }
     finally{ ghBusy=false; }
   }
@@ -695,8 +796,10 @@ const App = (() => {
           let cls="chip";
           if(e.paid===false) cls+=" nopay";
           else if(e.type==="Приедут сами") cls+=" self";
+          const cli = objByName(e.object);
           inner+=`<div class="${cls}" onclick="event.stopPropagation();App.editById('${e.id}')">
-            <div><span class="obj">${esc(e.object)}</span>${e.paid===false?'<span class="badge">НОПЛ</span>':''}</div>
+            <div><span class="obj obj-link" title="Открыть карточку клиента"
+              onclick="event.stopPropagation();${cli?`App.openClient('${cli.id}')`:`App.openClientByName('${escAttr(e.object)}')`}">${esc(e.object)}</span>${e.paid===false?'<span class="badge">НОПЛ</span>':''}</div>
             ${e.driver?`<div class="who">${esc(e.driver)}</div>`:""}
             ${(e.dez1||e.dez2)?`<div class="dz">${esc([e.dez1,e.dez2].filter(Boolean).join(", "))}</div>`:""}
             ${e.type?`<div class="typ">${esc(e.type)}</div>`:""}
@@ -714,6 +817,7 @@ const App = (() => {
     gt.innerHTML=h;
     document.querySelector(".gridwrap").style.maxHeight = compact ? "none" : "72vh";
     renderPeriodStats(dayStrs);
+    renderReminders();
   }
 
   function renderPeriodStats(dayStrs){
@@ -775,30 +879,34 @@ const App = (() => {
   /* ---------- object autocomplete (полнотекстовый поиск) ---------- */
   let objActiveIdx=-1, objMatches=[];
   function norm(s){ return String(s==null?"":s).toLowerCase().replace(/ё/g,"е").trim(); }
+  function objNames(){ return db.objects.map(o=>o.name); }
+  function objByName(name){ return db.objects.find(o=>norm(o.name)===norm(name)); }
   function objSearch(query){
     const q=norm(query);
     if(!q) return db.objects.slice();
     const words=q.split(/\s+/).filter(Boolean);
-    return db.objects.filter(o=>{ const n=norm(o); return words.every(w=>n.includes(w)); });
+    return db.objects.filter(o=>{ const n=norm(o.name); return words.every(w=>n.includes(w)); });
   }
   function renderObjList(){
     const input=document.getElementById("mObject");
     const list=document.getElementById("objList");
     const q=input.value;
     objMatches=objSearch(q);
-    const exact=db.objects.some(o=>norm(o)===norm(q));
+    const exact=db.objects.some(o=>norm(o.name)===norm(q));
     let h="";
     const qn=norm(q);
     objMatches.forEach((o,i)=>{
+      const name=o.name;
       let label;
-      if(qn){ const idx=norm(o).indexOf(qn); label = idx>=0
-        ? esc(o.slice(0,idx))+'<span class="mark">'+esc(o.slice(idx,idx+q.length))+'</span>'+esc(o.slice(idx+q.length))
-        : esc(o); }
-      else label=esc(o);
-      h+=`<div class="opt ${i===objActiveIdx?'active':''}" data-val="${escAttr(o)}" onclick="App.pickObject('${escAttr(o)}')">${label}</div>`;
+      if(qn){ const idx=norm(name).indexOf(qn); label = idx>=0
+        ? esc(name.slice(0,idx))+'<span class="mark">'+esc(name.slice(idx,idx+q.length))+'</span>'+esc(name.slice(idx+q.length))
+        : esc(name); }
+      else label=esc(name);
+      const meta = o.contact ? `<span style="color:#7b8794;font-size:11px;"> — ${esc(o.contact)}</span>` : "";
+      h+=`<div class="opt ${i===objActiveIdx?'active':''}" data-val="${escAttr(name)}" onclick="App.pickObject('${escAttr(name)}')">${label}${meta}</div>`;
     });
     if(q.trim() && !exact){
-      h+=`<div class="opt newopt" onclick="App.pickObject('${escAttr(q.trim())}')">+ Добавить новый объект: «${esc(q.trim())}»</div>`;
+      h+=`<div class="opt newopt" onclick="App.pickObject('${escAttr(q.trim())}')">+ Добавить нового клиента: «${esc(q.trim())}»</div>`;
     }
     if(!h) h=`<div class="empty">Ничего не найдено</div>`;
     list.innerHTML=h;
@@ -830,7 +938,13 @@ const App = (() => {
     const object=document.getElementById("mObject").value.trim();
     const slot=document.getElementById("mSlot").value;
     if(!date||!object||!slot){ toast("Заполните дату, время и объект"); return; }
-    if(object && !db.objects.some(o=>norm(o)===norm(object))){ db.objects.push(object); renderSettings(); }
+    if(object && !db.objects.some(o=>norm(o.name)===norm(object))){
+      db.objects.push({id:"c"+Date.now()+Math.random().toString(36).slice(2,5), name:object, contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""});
+      renderSettings();
+    }
+    // обновляем дату последнего выезда клиента (для регламента)
+    const cli = db.objects.find(o=>norm(o.name)===norm(object));
+    if(cli && (!cli.lastDone || date > cli.lastDone)) cli.lastDone = date;
     const paidV=document.getElementById("mPaid").value;
     const rec={
       id: editId || ("e"+Date.now()+Math.random().toString(36).slice(2,6)),
@@ -946,7 +1060,7 @@ const App = (() => {
   /* ---------- SETTINGS ---------- */
   const LISTDEFS=[
     {key:"drivers",title:"Водители"},{key:"dezs",title:"Дезинфекторы"},
-    {key:"objects",title:"Объекты"},{key:"types",title:"Типы работ"}
+    {key:"types",title:"Типы работ"}
   ];
   function renderSettings(){
     const c=document.getElementById("listMgr"); c.innerHTML="";
@@ -963,7 +1077,175 @@ const App = (() => {
       col.appendChild(add);
       c.appendChild(col);
     });
+    renderClients();
     renderSlots();
+  }
+
+  /* ---------- CLIENTS (база клиентов) ---------- */
+  let clientSearchQ="";
+  function renderClients(){
+    const box=document.getElementById("clientsMgr");
+    if(!box) return;
+    const q=norm(clientSearchQ);
+    let list=db.objects.slice().sort((a,b)=>a.name.localeCompare(b.name,"ru"));
+    if(q) list=list.filter(o=> norm(o.name).includes(q) || norm(o.contact).includes(q) || String(o.phone).includes(clientSearchQ.trim()));
+    let h=`<div class="row" style="justify-content:space-between;margin-bottom:10px;">
+      <h3 style="margin:0;">Клиенты <span class="muted">(${db.objects.length})</span></h3>
+      <div class="row" style="gap:8px;">
+        <input type="text" id="clientSearch" placeholder="Поиск: название, ФИО, телефон" value="${escAttr(clientSearchQ)}"
+          oninput="App.setClientSearch(this.value)" style="min-width:260px;">
+        <button class="primary small" onclick="App.openClient(null)">+ Клиент</button>
+      </div>
+    </div>`;
+    h+=`<div class="clients-grid">`;
+    if(!list.length) h+=`<p class="muted">Ничего не найдено.</p>`;
+    list.forEach(o=>{
+      h+=`<div class="client-card" onclick="App.openClient('${o.id}')">
+        <div class="cc-name">${esc(o.name)}</div>
+        <div class="cc-row">${o.contact?`<span class="cc-ico">👤</span>${esc(o.contact)}`:`<span class="muted">контакт не указан</span>`}</div>
+        <div class="cc-row">${o.phone?`<span class="cc-ico">📞</span>${esc(o.phone)}`:`<span class="muted">телефон не указан</span>`}</div>
+        ${o.email?`<div class="cc-row"><span class="cc-ico">✉️</span>${esc(o.email)}</div>`:""}
+        ${o.address?`<div class="cc-row"><span class="cc-ico">📍</span>${esc(o.address)}</div>`:""}
+        ${(()=>{ const st=regStatus(o); if(!st) return ""; const d=st.next.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}); return `<div class="cc-reg ${st.overdue?'overdue':''}">🔁 ${o.reg==="quarterly"?"раз в квартал":"ежемесячно"} · след. ${d}</div>`; })()}
+      </div>`;
+    });
+    h+=`</div>`;
+    box.innerHTML=h;
+  }
+  function setClientSearch(v){ clientSearchQ=v; renderClients(); }
+
+  /* ---------- регламент выездов ---------- */
+  function regNextDate(o){
+    if(!o || !o.reg) return null;
+    const day = Math.min(Math.max(parseInt(o.regDay)||1,1),31);
+    const months = o.reg==="quarterly" ? 3 : 1;
+    const base = o.lastDone ? parseISO(o.lastDone) : new Date();
+    // ближайшая дата после последнего выезда (или от сегодня)
+    let y=base.getFullYear(), m=base.getMonth();
+    const mk = (yy,mm)=>{ const last=new Date(yy,mm+1,0).getDate(); return new Date(yy,mm,Math.min(day,last)); };
+    let cand = mk(y,m);
+    while(cand <= base){ m+=months; cand=mk(y,m); }
+    return cand;
+  }
+  function regStatus(o){
+    const next=regNextDate(o);
+    if(!next) return null;
+    const today=new Date(); today.setHours(0,0,0,0);
+    const diff=Math.round((next-today)/86400000);
+    const remind = o.remind!=null ? Number(o.remind) : 3;
+    return { next, diff, remind, overdue: diff<0, soon: diff>=0 && diff<=remind };
+  }
+  function renderReminders(){
+    const card=document.getElementById("reminderCard");
+    const listEl=document.getElementById("reminderList");
+    if(!card||!listEl) return;
+    const items=[];
+    db.objects.forEach(o=>{
+      const st=regStatus(o);
+      if(st && (st.overdue || st.soon)) items.push({o, st});
+    });
+    if(!items.length){ card.style.display="none"; listEl.innerHTML=""; return; }
+    items.sort((a,b)=>a.st.diff-b.st.diff);
+    card.style.display="block";
+    let h="";
+    items.forEach(({o,st})=>{
+      const dstr=st.next.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"});
+      const when = st.overdue ? `просрочено на ${Math.abs(st.diff)} дн.` : (st.diff===0?"сегодня":"через "+st.diff+" дн.");
+      const regTxt = o.reg==="quarterly" ? "раз в квартал" : "ежемесячно";
+      h+=`<div class="rem-item ${st.overdue?'overdue':''}">
+        <div class="rem-name">${esc(o.name)}</div>
+        <div class="rem-meta">${regTxt}, число ${esc(o.regDay||"?")} · срок ${dstr} (${when})</div>
+        <div class="rem-actions">
+          <button class="primary small" onclick="App.planFromReminder('${o.id}')">Поставить выезд</button>
+          <button class="small" onclick="App.markDone('${o.id}')">Отметить выполненным</button>
+          <button class="small" onclick="App.openClient('${o.id}')">Карточка</button>
+        </div>
+      </div>`;
+    });
+    listEl.innerHTML=h;
+  }
+  function planFromReminder(id){
+    const o=db.objects.find(x=>x.id===id);
+    if(!o) return;
+    const st=regStatus(o);
+    const dateStr = st ? iso(st.next) : iso(new Date());
+    openEditor(dateStr, null, null);
+    setTimeout(()=>{ const el=document.getElementById("mObject"); if(el){ el.value=o.name; } },30);
+  }
+  function markDone(id){
+    const o=db.objects.find(x=>x.id===id);
+    if(!o) return;
+    const today=iso(new Date());
+    o.lastDone = today;
+    persist(); renderReminders(); renderClients();
+    toast("Отмечено выполненным");
+  }
+  function onClientRegChange(){
+    const reg=document.getElementById("clientReg").value;
+    const dayEl=document.getElementById("clientRegDay");
+    const nextBox=document.getElementById("regNextBox");
+    const nextEl=document.getElementById("clientNextDue");
+    dayEl.disabled = !reg;
+    if(!reg){ nextBox.style.display="none"; return; }
+    nextBox.style.display="flex";
+    const tmp={reg, regDay:dayEl.value, lastDone:(document.getElementById("clientId").value?(db.objects.find(o=>o.id===document.getElementById("clientId").value)||{}).lastDone:"" )};
+    const n=regNextDate(tmp);
+    nextEl.value = n ? n.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"}) : "";
+  }
+  function openClientByName(name){
+    let c = db.objects.find(o=>norm(o.name)===norm(name));
+    if(!c){ c={id:"c"+Date.now()+Math.random().toString(36).slice(2,5), name:name, contact:"", phone:"", email:"", address:"", note:"", reg:"", regDay:"", remind:3, lastDone:""}; db.objects.push(c); persist(); }
+    openClient(c.id);
+  }
+  function openClient(id){
+    const c = id ? db.objects.find(o=>o.id===id) : null;
+    document.getElementById("clientTitle").textContent = c ? "Карточка клиента" : "Новый клиент";
+    document.getElementById("clientDelete").style.visibility = c ? "visible" : "hidden";
+    document.getElementById("clientId").value = c ? c.id : "";
+    document.getElementById("clientName").value = c ? c.name : "";
+    document.getElementById("clientContact").value = c ? (c.contact||"") : "";
+    document.getElementById("clientPhone").value = c ? (c.phone||"") : "";
+    document.getElementById("clientEmail").value = c ? (c.email||"") : "";
+    document.getElementById("clientAddress").value = c ? (c.address||"") : "";
+    document.getElementById("clientNote").value = c ? (c.note||"") : "";
+    document.getElementById("clientReg").value = c ? (c.reg||"") : "";
+    document.getElementById("clientRegDay").value = c ? (c.regDay||"") : "";
+    document.getElementById("clientRemind").value = c ? (c.remind!=null?c.remind:3) : 3;
+    onClientRegChange();
+    document.getElementById("clientModal").classList.add("show");
+    setTimeout(()=>document.getElementById("clientName").focus(),50);
+  }
+  function closeClient(){ document.getElementById("clientModal").classList.remove("show"); }
+  function saveClient(){
+    const id=document.getElementById("clientId").value;
+    const name=document.getElementById("clientName").value.trim();
+    if(!name){ toast("Укажите название клиента/объекта"); return; }
+    const rec={
+      id: id || ("c"+Date.now()+Math.random().toString(36).slice(2,5)),
+      name,
+      contact:document.getElementById("clientContact").value.trim(),
+      phone:document.getElementById("clientPhone").value.trim(),
+      email:document.getElementById("clientEmail").value.trim(),
+      address:document.getElementById("clientAddress").value.trim(),
+      note:document.getElementById("clientNote").value.trim(),
+      reg:document.getElementById("clientReg").value,
+      regDay:document.getElementById("clientRegDay").value,
+      remind:document.getElementById("clientRemind").value,
+      lastDone: (id ? ((db.objects.find(o=>o.id===id)||{}).lastDone||"") : "")
+    };
+    if(id){ db.objects=db.objects.map(o=>o.id===id?rec:o); }
+    else { db.objects.push(rec); }
+    persist(); closeClient(); renderClients(); renderGrid(); renderReports();
+    toast("Клиент сохранён");
+  }
+  function deleteClient(){
+    const id=document.getElementById("clientId").value;
+    if(!id) return;
+    const c=db.objects.find(o=>o.id===id);
+    if(!confirm("Удалить клиента «"+(c?c.name:"")+"»? Выезды останутся, но привязка к клиенту потеряется.")) return;
+    db.objects=db.objects.filter(o=>o.id!==id);
+    persist(); closeClient(); renderClients(); renderGrid(); renderReports();
+    toast("Клиент удалён");
   }
   function renderSlots(){
     const c=document.getElementById("slotMgr"); c.innerHTML="";
@@ -1017,8 +1299,9 @@ const App = (() => {
       const r=new FileReader();
       r.onload=()=>{ try{
         const d=JSON.parse(r.result);
-        db=Object.assign(structuredClone(DEFAULT),d);
-        if(!Array.isArray(db.slots)||!db.slots.length) db.slots=structuredClone(DEFAULT.slots);
+        const v=Number(d && d.schemaVersion) || 1;
+        if(v > SCHEMA_VERSION){ alert("Файл создан более новой версией приложения. Обновите приложение."); return; }
+        db=normalize(d);
         persist(); renderAll(); toast("Импорт выполнен");
       }catch(e){ alert("Некорректный файл"); } };
       r.readAsText(f);
@@ -1101,7 +1384,8 @@ const App = (() => {
     thisMonth();
     ghInitForm();
     document.getElementById("modal").addEventListener("click",e=>{ if(e.target.id==="modal") closeModal(); });
-    document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeModal(); });
+    document.getElementById("clientModal").addEventListener("click",e=>{ if(e.target.id==="clientModal") closeClient(); });
+    document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ closeModal(); closeClient(); } });
     // при старте, если настроено — подтянуть свежие данные
     const cfg=ghLoad();
     if(ghReady(cfg)) ghPull(false);
@@ -1113,7 +1397,9 @@ const App = (() => {
            renderGrid, renderJournal, renderReports, renderSettings,
            shift, goToday, setMode, onMonthChange, addItem, delItem, addSlot, delSlot,
            exportJSON, importJSON, exportCSV, clearAll, thisMonth, allTime,
-           ghSaveConfig, ghTest, ghPull, ghPush, ghToggleAuto };
+           ghSaveConfig, ghTest, ghPull, ghPush, ghToggleAuto,
+           openClient, closeClient, saveClient, deleteClient, setClientSearch, openClientByName,
+           onClientRegChange, renderReminders, planFromReminder, markDone };
 })();
 </script>
 </body>
